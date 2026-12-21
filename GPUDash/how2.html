@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPU Dash — How to Troubleshoot &amp; Debug</title>
+<style>
+  :root {
+    --bg: #0D131E;
+    --panel: #192030;
+    --panel2: #283548;
+    --line: #364152;
+    --text: #FFFFFF;
+    --text2: #B0BECF;
+    --muted: #96A8BD;
+    --teal: #56D3BF;
+    --red: #FF6C74;
+    --amber: #FFC260;
+    --purple: #A698FF;
+    --grey: #748297;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+
+  /* ---------- header ---------- */
+  header {
+    background: linear-gradient(135deg, #192030 0%, #131a28 60%, #101823 100%);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 36px 36px 30px;
+    margin-bottom: 28px;
+    position: relative;
+    overflow: hidden;
+  }
+  header::after {
+    content: "";
+    position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+    background: linear-gradient(90deg, var(--teal), var(--purple), var(--amber));
+  }
+  header h1 {
+    font-size: 30px; font-weight: 700; letter-spacing: .5px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  header h1 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 14px var(--teal); }
+  header p.sub { color: var(--text2); margin-top: 10px; max-width: 720px; }
+  .badges { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .badge {
+    font-size: 12px; font-weight: 600; letter-spacing: .4px;
+    padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--text2); background: rgba(255,255,255,.03);
+  }
+  .badge.teal { color: var(--teal); border-color: rgba(86,211,191,.4); }
+  .badge.amber { color: var(--amber); border-color: rgba(255,194,96,.4); }
+  .badge.purple { color: var(--purple); border-color: rgba(166,152,255,.4); }
+
+  /* ---------- sections ---------- */
+  section { margin-bottom: 34px; }
+  h2 {
+    font-size: 13px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 2px; color: var(--muted);
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 16px;
+  }
+  h2 .num {
+    background: var(--panel2); color: var(--teal);
+    width: 26px; height: 26px; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px;
+  }
+  h3 { font-size: 17px; font-weight: 600; margin: 20px 0 10px; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 22px 24px;
+    margin-bottom: 14px;
+  }
+  .card p { color: var(--text2); }
+  .card p + p { margin-top: 10px; }
+  .card strong { color: var(--text); }
+
+  code, .mono {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px;
+    background: #10161f;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1px 7px;
+    color: var(--teal);
+  }
+  pre {
+    background: #10161f;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 18px;
+    overflow-x: auto;
+    margin: 12px 0;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px;
+    color: var(--text2);
+  }
+  pre code { background: none; border: none; padding: 0; color: inherit; }
+
+  /* ---------- grid of mini cards ---------- */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .mini {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .mini::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent, var(--grey)); }
+  .mini .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); }
+  .mini .value { font-size: 15px; font-weight: 600; margin-top: 6px; color: var(--text); }
+  .mini .desc { font-size: 12.5px; color: var(--text2); margin-top: 6px; }
+  .mini.teal { --accent: var(--teal); } .mini.amber { --accent: var(--amber); }
+  .mini.red { --accent: var(--red); } .mini.purple { --accent: var(--purple); }
+  .mini.grey { --accent: var(--grey); }
+
+  /* ---------- decision flow ---------- */
+  .flow { display: flex; flex-direction: column; gap: 0; }
+  .step {
+    display: grid; grid-template-columns: 44px 1fr; gap: 14px;
+    position: relative;
+    padding-bottom: 22px;
+  }
+  .step::before {
+    content: ""; position: absolute; left: 21px; top: 44px; bottom: 0;
+    width: 2px; background: var(--line);
+  }
+  .step:last-child::before { display: none; }
+  .step .icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: var(--panel2); border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; z-index: 1;
+  }
+  .step .body { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
+  .step .body .q { font-weight: 600; color: var(--text); }
+  .step .body .a { color: var(--text2); font-size: 14px; margin-top: 6px; }
+  .step .body .a ul { margin: 6px 0 0 18px; }
+  .step .body .a li { margin-bottom: 4px; }
+
+  .tag {
+    display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .5px;
+    padding: 2px 10px; border-radius: 999px; margin-right: 6px; vertical-align: 1px;
+  }
+  .tag.wait { background: rgba(255,194,96,.15); color: var(--amber); }
+  .tag.work { background: rgba(86,211,191,.15); color: var(--teal); }
+  .tag.bad  { background: rgba(255,108,116,.15); color: var(--red); }
+  .tag.info { background: rgba(166,152,255,.15); color: var(--purple); }
+
+  /* ---------- tables ---------- */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th {
+    text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--line);
+  }
+  td { padding: 10px 14px; border-bottom: 1px solid rgba(54,65,82,.5); color: var(--text2); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td strong { color: var(--text); }
+
+  /* ---------- callouts ---------- */
+  .callout {
+    border-radius: 12px; padding: 16px 20px; margin: 14px 0;
+    border: 1px solid; font-size: 14px;
+  }
+  .callout .title { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
+  .callout p { color: var(--text2); }
+  .callout.warn { background: rgba(255,194,96,.07); border-color: rgba(255,194,96,.35); }
+  .callout.warn .title { color: var(--amber); }
+  .callout.danger { background: rgba(255,108,116,.07); border-color: rgba(255,108,116,.35); }
+  .callout.danger .title { color: var(--red); }
+  .callout.tip { background: rgba(86,211,191,.07); border-color: rgba(86,211,191,.35); }
+  .callout.tip .title { color: var(--teal); }
+
+  /* ---------- legend ---------- */
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 13px; color: var(--text2); }
+  .legend .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
+
+  footer {
+    margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px;
+  }
+  a { color: var(--teal); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1><span class="dot"></span>GPU Dash — Troubleshooting &amp; Debugging Guide</h1>
+    <p class="sub">A field guide to using GPU Dash to figure out <strong>why</strong> a local LLM coding agent
+    stalls, loops, or crashes. GPU Dash is an <em>observational</em> tool: it shows you what the GPU,
+    Ollama, and your agent process were doing, with timestamps you can correlate. It never changes
+    your settings, and measurements are evidence — not proof.</p>
+    <div class="badges">
+      <span class="badge teal">2-second sampling</span>
+      <span class="badge purple">10-minute charts</span>
+      <span class="badge amber">auto diagnostic log</span>
+      <span class="badge">no prompts or responses stored</span>
+    </div>
+  </header>
+
+  <!-- ============ 1. WHAT YOU'RE LOOKING AT ============ -->
+  <section>
+    <h2><span class="num">1</span> What you're looking at</h2>
+
+    <div class="grid">
+      <div class="mini teal">
+        <div class="label">VRAM headroom</div>
+        <div class="value">Free GPU memory</div>
+        <div class="desc">Critical ≤ 0.5 GiB or 5% free; low ≤ 1 GiB or 10% free. The #1 suspect for stalls.</div>
+      </div>
+      <div class="mini amber">
+        <div class="label">GPU load</div>
+        <div class="value">Compute utilization</div>
+        <div class="desc">Near 0% while a request is active = the model isn't actually computing.</div>
+      </div>
+      <div class="mini purple">
+        <div class="label">RAM / Commit</div>
+        <div class="value">System headroom</div>
+        <div class="desc">Exhausted commit often means the model is spilling to CPU — slow, not dead.</div>
+      </div>
+      <div class="mini grey">
+        <div class="label">Context</div>
+        <div class="value">Model context length</div>
+        <div class="desc">Configured context, not active context. Shows extra loaded models if any.</div>
+      </div>
+      <div class="mini amber">
+        <div class="label">⚡ Power state</div>
+        <div class="value">Watt profile + undervolt</div>
+        <div class="desc">Your watt-limit profile (Max / Medium / Low / Capped) and MSI Afterburner undervolt / custom VF curve. A capped GPU is <em>supposed</em> to be slower — don't mistake it for a stall.</div>
+      </div>
+      <div class="mini red">
+        <div class="label">Observed events</div>
+        <div class="value">Warnings &amp; changes</div>
+        <div class="desc">Live feed of headroom drops, model unloads, agent exits, crash/hang reports, proxy errors.</div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <div class="title">Golden rule</div>
+      <p>Keep the dashboard open <strong>before</strong> you reproduce the problem. It samples every 2 seconds,
+      retains 10 minutes of charts, and writes a diagnostic log automatically. A problem you can't reproduce
+      with the dashboard open is a problem you can't diagnose with it.</p>
+    </div>
+  </section>
+
+  <!-- ============ 2. SETUP ============ -->
+  <section>
+    <h2><span class="num">2</span> One-time setup</h2>
+    <div class="card">
+      <p><strong>1. Start Ollama</strong> — it must be listening at <code>127.0.0.1:11434</code>.</p>
+      <p><strong>2. Launch GPU Dash</strong> from the folder containing <code>GPUDash.csproj</code>:</p>
+      <pre><code>dotnet run --project .\GPUDash.csproj</code></pre>
+      <p><strong>3. Pick your agent process</strong> (Agent process tab) — choose the <em>actual runner</em>
+      from the list, or type its PID. An editor, an extension host, and the model server are different
+      processes; only the chosen PID is watched, not its children.</p>
+      <p><strong>4. (Recommended) Start the proxy</strong> (Requests tab → <strong>Start proxy</strong>), then point
+      your agent's Ollama base URL at <code>http://127.0.0.1:2786</code> (or set
+      <code>OLLAMA_HOST=http://127.0.0.1:2786</code>). This unlocks first-output time, tokens/s, and finish
+      reasons. Without it you still see completed requests from Ollama's access log — just with less detail.</p>
+      <p><strong>5. Reproduce the problem</strong> with the dashboard open. That's it — everything else is reading.</p>
+    </div>
+    <div class="callout warn">
+      <div class="title">Proxy caveats</div>
+      <p>The proxy starts <strong>off</strong> every launch, listens only on loopback, and stopping it (or closing
+      GPU Dash) interrupts proxied requests. Clients that can't be reconfigured keep talking to Ollama directly
+      and remain visible through the passive access-log path only.</p>
+    </div>
+  </section>
+
+  <!-- ============ 3. STALLS ============ -->
+  <section>
+    <h2><span class="num">3</span> Agent stalled — work through this in order</h2>
+    <div class="card" style="padding: 24px;">
+      <div class="flow">
+
+        <div class="step">
+          <div class="icon">🧠</div>
+          <div class="body">
+            <div class="q">Check the top cards first: is memory the bottleneck?</div>
+            <div class="a">
+              <ul>
+                <li><span class="tag bad">memory</span> VRAM critical/low, or RAM/commit exhausted → the model is likely spilling to CPU. Slow, not dead.</li>
+                <li><span class="tag info">power</span> Power-state strip shows <strong>Medium / Low / Capped</strong> → the GPU is deliberately throttled by your watt-limit profile. Compare against a known-good run at <strong>Max</strong> before calling it a stall.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="icon">🤖</div>
+          <div class="body">
+            <div class="q">Agent process tab: what is the agent's CPU doing?</div>
+            <div class="a">
+              <ul>
+                <li><span class="tag wait">waiting</span> CPU 0% <em>and</em> an active request in Requests → the agent is waiting on Ollama. Go to step 3.</li>
+                <li><span class="tag bad">blocked</span> CPU 0% <em>and</em> no active request → blocked somewhere GPU Dash can't see (network, file lock, user input). Check the agent's own logs.</li>
+                <li><span class="tag work">working</span> CPU high → it's working or spinning. Compare the <strong>Agent</strong> chart to see if CPU activity stopped at the same moment as the stall.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="icon">📨</div>
+          <div class="body">
+            <div class="q">Requests tab: is there an active request?</div>
+            <div class="a">
+              <ul>
+                <li><span class="tag wait">slow start</span> Active, no first-output time for a long time → Ollama is slow to start. Check the <strong>Activity</strong> chart: GPU utilization near 0% means the model isn't computing (loading, swapping, or stuck).</li>
+                <li><span class="tag wait">slow gen</span> First output long ago, no completion → generation is slow. Compare tokens/s against a known-good run.</li>
+                <li><span class="tag bad">never sent</span> No active request and the agent is idle → the request never reached Ollama. Problem is in the agent or its network path, not the model.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="icon">📦</div>
+          <div class="body">
+            <div class="q">Models tab: is the model still loaded?</div>
+            <div class="a">If it disappeared, Ollama unloaded it (see the expiration time) and the next request pays a full reload cost — that looks exactly like a stall.</div>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="icon">⚙️</div>
+          <div class="body">
+            <div class="q">Ollama processes tab: is Ollama itself hung?</div>
+            <div class="a"><span class="tag bad">hang</span> <code>ollama</code> / <code>llama-server</code> CPU near 0% while a request is active → a hang inside Ollama, not slow inference.</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 4. LOOPS ============ -->
+  <section>
+    <h2><span class="num">4</span> Agent looping — find the pattern</h2>
+    <div class="card">
+      <p>Loops are usually an agent-logic problem, but GPU Dash makes the pattern visible:</p>
+      <table style="margin-top: 14px;">
+        <tr><th style="width: 34%">What to look at</th><th>What it tells you</th></tr>
+        <tr>
+          <td><strong>Requests timeline</strong></td>
+          <td>A repeating sequence of endpoints/models (e.g. the same <code>/api/chat</code> every few seconds). The bars make the cadence obvious.</td>
+        </tr>
+        <tr>
+          <td><strong>tokens/s + Tokens</strong> across repeats</td>
+          <td>Identical short responses → the model keeps returning the same answer. Long responses with low throughput → the agent is re-processing the same context.</td>
+        </tr>
+        <tr>
+          <td><strong>Agent working set</strong></td>
+          <td>Steadily growing across loop iterations → unbounded context growth.</td>
+        </tr>
+        <tr>
+          <td><strong>Models tab</strong></td>
+          <td>Same model every request → model problem. Alternating models → routing problem.</td>
+        </tr>
+      </table>
+      <div class="callout tip">
+        <div class="title">Capture the evidence</div>
+        <p>Once you see the pattern, use <strong>Export requests to CSV</strong> (Requests tab) and attach it to the
+        bug report. Right-click any table row to copy it as tab-separated text or CSV.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5. CRASHES ============ -->
+  <section>
+    <h2><span class="num">5</span> Agent crashed or exited</h2>
+    <div class="card" style="padding: 24px;">
+      <div class="flow">
+        <div class="step">
+          <div class="icon">💥</div>
+          <div class="body">
+            <div class="q">Agent process tab: exit was recorded</div>
+            <div class="a">GPU Dash records the exit time and exit code (when Windows allows). <strong>An exit code alone does not prove the cause.</strong></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="icon">🪟</div>
+          <div class="body">
+            <div class="q">Observed events: crash / hang report?</div>
+            <div class="a">GPU Dash matches Windows <strong>Application Error 1000</strong> (crash) and <strong>Application Hang 1002</strong> (hang) reports by name + PID + creation time. If one appears, it includes the exception code and faulting module when available. Not every failure produces a matching event.</div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="icon">📉</div>
+          <div class="body">
+            <div class="q">Scan warnings around the crash time</div>
+            <div class="a">Memory headroom dropping to critical, the model unloading, Ollama process changes, or proxy errors in the minutes before the exit.</div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="icon">📄</div>
+          <div class="body">
+            <div class="q">Open the diagnostic log</div>
+            <div class="a">Footer → <strong>View logs</strong> opens the latest <code>telemetry-*.jsonl</code> in Notepad. Each line is a timestamped snapshot (GPU, system, model, request, agent, power state). Find the lines bracketing the crash — they show the last known-good state.</div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="icon">🔍</div>
+          <div class="body">
+            <div class="q">No crash event recorded?</div>
+            <div class="a">The process may have been killed externally (OOM, user, watchdog). Check the system RAM and commit cards in the log lines just before the exit.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 6. READING THE CHARTS ============ -->
+  <section>
+    <h2><span class="num">6</span> Reading the charts</h2>
+    <div class="card">
+      <p>The chart cycles through three views and retains up to <strong>10 minutes</strong> of history.
+      A broken line means a missing reading or a sample gap over 6 seconds — that gap is itself a clue.</p>
+      <table style="margin-top: 14px;">
+        <tr><th style="width: 22%">View</th><th>Lines</th><th>Use it for</th></tr>
+        <tr>
+          <td><strong>Headroom</strong></td>
+          <td>GPU memory · system RAM · commit %</td>
+          <td>Did memory run out before the stall/crash?</td>
+        </tr>
+        <tr>
+          <td><strong>Activity</strong></td>
+          <td>GPU utilization · system CPU · Ollama CPU</td>
+          <td>Was anything actually computing during the stall?</td>
+        </tr>
+        <tr>
+          <td><strong>Agent</strong></td>
+          <td>GPU utilization · agent CPU · Ollama CPU</td>
+          <td>Did the agent's CPU stop at the same moment as the stall? (Resets when tracking starts/stops.)</td>
+        </tr>
+      </table>
+      <div class="legend">
+        <span><span class="swatch" style="background: var(--teal);"></span>Proxy-observed request</span>
+        <span><span class="swatch" style="background: var(--grey);"></span>Completed request (Ollama access log)</span>
+        <span><span class="swatch" style="background: var(--amber);"></span>First streamed output (proxy)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 7. AFTER THE INCIDENT ============ -->
+  <section>
+    <h2><span class="num">7</span> After the incident — collect evidence</h2>
+    <div class="grid">
+      <div class="mini teal">
+        <div class="label">View logs</div>
+        <div class="value">Footer button</div>
+        <div class="desc">Opens the latest <code>telemetry-*.jsonl</code> in Notepad.</div>
+      </div>
+      <div class="mini purple">
+        <div class="label">Open log folder</div>
+        <div class="value">Footer button</div>
+        <div class="desc">Full history under <code>%LOCALAPPDATA%\GPUDash\</code>, one file per day.</div>
+      </div>
+      <div class="mini red">
+        <div class="label">Clear logs</div>
+        <div class="value">Footer button</div>
+        <div class="desc">After a confirmation prompt, deletes every file in the log folder. Use between test runs to start from a clean slate.</div>
+      </div>
+      <div class="mini amber">
+        <div class="label">Export requests</div>
+        <div class="value">Requests tab</div>
+        <div class="desc">CSV snapshot of the request history for bug reports.</div>
+      </div>
+      <div class="mini grey">
+        <div class="label">Copy rows</div>
+        <div class="value">Right-click any row</div>
+        <div class="desc">Tab-separated or CSV, straight into your notes or issue tracker.</div>
+      </div>
+    </div>
+    <div class="callout tip">
+      <div class="title">Correlate, don't guess</div>
+      <p>GPU Dash shows <em>what was happening</em>; the agent's own logs show <em>what it was trying to do</em>.
+      Line up the timestamps from both, plus Ollama's log, and the cause usually becomes obvious.</p>
+    </div>
+  </section>
+
+  <!-- ============ 8. LIMITS ============ -->
+  <section>
+    <h2><span class="num">8</span> What GPU Dash cannot tell you</h2>
+    <div class="card">
+      <table>
+        <tr><td>❓</td><td>Why the agent's internal logic chose an action — it can't see the agent's state or prompts.</td></tr>
+        <tr><td>❓</td><td>Whether a request "succeeded" semantically — HTTP 200 and partial output don't prove the agent finished its work.</td></tr>
+        <tr><td>❓</td><td>Per-process VRAM on most Windows drivers (shown as <code>N/A</code>).</td></tr>
+        <tr><td>❓</td><td>Anything about non-NVIDIA GPUs.</td></tr>
+        <tr><td>❓</td><td>Token counts are never inferred from stream chunks; <code>N/A</code> means "not reported", not zero.</td></tr>
+      </table>
+      <div class="callout danger" style="margin-bottom: 0;">
+        <div class="title">When in doubt</div>
+        <p>Reproduce with the proxy enabled and the dashboard open the whole time. Measurements are evidence, not proof.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    GPU Dash · local Windows dashboard for NVIDIA GPU headroom, Ollama, and one agent process ·
+    no prompts, responses, or credentials are ever stored in its logs
+  </footer>
+
+</div>
+</body>
+</html>

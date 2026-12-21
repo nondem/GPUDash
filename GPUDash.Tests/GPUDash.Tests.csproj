@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="..\GPUDash\Form1.cs" Link="Form1.cs" />
+    <Compile Include="..\GPUDash\DashboardControls.cs" Link="DashboardControls.cs" />
+    <Compile Include="..\GPUDash\RequestTimeline.cs" Link="RequestTimeline.cs" />
+    <Compile Include="..\GPUDash\RequestMonitoring.cs" Link="RequestMonitoring.cs" />
+    <Compile Include="..\GPUDash\OllamaProxy.cs" Link="OllamaProxy.cs" />
+    <Compile Include="..\GPUDash\NvidiaTelemetry.cs" Link="NvidiaTelemetry.cs" />
+    <Compile Include="..\GPUDash\PowerStateTelemetry.cs" Link="PowerStateTelemetry.cs" />
+    <Compile Include="..\GPUDash\OllamaTelemetry.cs" Link="OllamaTelemetry.cs" />
+    <Compile Include="..\GPUDash\SystemTelemetry.cs" Link="SystemTelemetry.cs" />
+    <Compile Include="..\GPUDash\Diagnostics.cs" Link="Diagnostics.cs" />
+    <Compile Include="..\GPUDash\AgentTelemetry.cs" Link="AgentTelemetry.cs" />
+  </ItemGroup>
+</Project>
