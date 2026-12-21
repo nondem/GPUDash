@@ -23,7 +23,22 @@ internal static class Diagnostics
     }
 }
 
-internal sealed record DiagnosticSnapshot(DateTimeOffset Timestamp,
+/// <summary>
+/// Stable, per-session context so a chatbot can correlate lines across restarts
+/// and know exactly which machine/runtime produced them.
+/// </summary>
+internal sealed record SessionInfo(
+    string AppVersion,
+    string DotnetVersion,
+    string OsDescription,
+    string MachineName,
+    int CpuCores,
+    DateTimeOffset StartedAtUtc,
+    string ProxyState);
+
+internal sealed record DiagnosticSnapshot(int SchemaVersion,
+    DateTimeOffset Timestamp,
+    SessionInfo Session,
     TelemetryResult<IReadOnlyList<GpuSample>> Gpus,
     TelemetryResult<SystemSample> System,
     TelemetryResult<IReadOnlyList<RuntimeProcessSample>> Runtime,

@@ -355,7 +355,8 @@ try
 {
     var recorder = new DiagnosticRecorder(logDirectory);
     var start = DateTimeOffset.UtcNow;
-    var snapshot = new DiagnosticSnapshot(start,
+    var session = new SessionInfo("1.0.0", "10.0", "Windows 11", "test-machine", 8, start, "stopped");
+    var snapshot = new DiagnosticSnapshot(2, start, session,
         TelemetryResult<IReadOnlyList<GpuSample>>.Success(gpus),
         TelemetryResult<SystemSample>.Failure("system unavailable"),
         TelemetryResult<IReadOnlyList<RuntimeProcessSample>>.Success([]),
@@ -372,7 +373,9 @@ try
     var lines = await File.ReadAllLinesAsync(file!);
     Check(lines.Length == 3 && lines[1].Contains("Model changed") && lines[0].Contains("system unavailable") &&
           lines[0].Contains("\"Agent\":{\"Generation\":") && lines[0].Contains("\"Requests\":[") &&
-          lines[0].Contains("\"GpuProcesses\":{\"Value\":[") && lines[0].Contains("\"OllamaLogError\":\"log reader error\""),
+          lines[0].Contains("\"GpuProcesses\":{\"Value\":[") && lines[0].Contains("\"OllamaLogError\":\"log reader error\"") &&
+          lines[0].Contains("\"SchemaVersion\":2") && lines[0].Contains("\"Session\":{\"AppVersion\":\"1.0.0\"") &&
+          lines[0].Contains("\"MachineName\":\"test-machine\"") && lines[0].Contains("\"CpuCores\":8"),
         "Logs must include timed samples, agent data, requests, GPU processes, log-reader errors and transitions.");
     File.Delete(file!);
 }

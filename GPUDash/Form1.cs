@@ -21,6 +21,8 @@ public sealed class Form1 : Form
     private readonly OllamaProxy proxy;
     private readonly DiagnosticRecorder recorder = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GPUDash"));
+    private static readonly DateTimeOffset sessionStartedUtc = DateTimeOffset.UtcNow;
+    private static readonly string appVersion = typeof(Form1).Assembly.GetName().Version?.ToString() ?? "unknown";
     private readonly MetricCard vramCard = new("GPU memory free");
     private readonly MetricCard ramCard = new("System RAM available");
     private readonly MetricCard commitCard = new("Commit headroom");
@@ -597,7 +599,7 @@ public sealed class Form1 : Form
             try
             {
                 var recordedEvents = unsavedEvents.ToArray();
-                var path = await recorder.RecordAsync(new DiagnosticSnapshot(timestamp, gpus, system, runtime, models, recordedEvents,
+                var path = await recorder.RecordAsync(new DiagnosticSnapshot(2, timestamp, BuildSessionInfo(), gpus, system, runtime, models, recordedEvents,
                         requests, processes, logError, agent, power), shutdown.Token);
                 if (IsDisposed || shutdown.IsCancellationRequested) return;
                 if (path is not null)
@@ -694,6 +696,18 @@ public sealed class Form1 : Form
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return PowerStateTelemetry.Build(gpu, config);
+    }
+
+    private SessionInfo BuildSessionInfo()
+    {
+        return new SessionInfo(
+            appVersion,
+            Environment.Version.ToString(),
+            System.Runtime.InteropServices.RuntimeInformation.OSDescription.Trim(),
+            Environment.MachineName,
+            Environment.ProcessorCount,
+            sessionStartedUtc,
+            proxy.Address is null ? "stopped" : $"running at {proxy.Address}");
     }
 
     private void UpdatePowerState(PowerStateSample? power)
