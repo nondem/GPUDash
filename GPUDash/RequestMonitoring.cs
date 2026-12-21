@@ -7,7 +7,8 @@ namespace GPUDash;
 internal sealed record RequestSample(long Id, string Source, string Path, DateTimeOffset StartedAt,
     DateTimeOffset? CompletedAt, string State, int? HttpStatus, double? FirstOutputMs,
     DateTimeOffset? LastOutputAt, double? TokensPerSecond, long? OutputTokens, double? LoadMs,
-    string? Model, string? FinishReason, string? MetricNote);
+    string? Model, string? FinishReason, string? MetricNote,
+    long? PromptTokens, double? PromptMs);
 
 internal sealed class RequestMonitor
 {
@@ -20,7 +21,7 @@ internal sealed class RequestMonitor
         lock (sync)
         {
             var id = ++nextId;
-            requests.Add(new RequestSample(id, source, path, startedAt, null, "Running", null, null, null, null, null, null, null, null, null));
+            requests.Add(new RequestSample(id, source, path, startedAt, null, "Running", null, null, null, null, null, null, null, null, null, null, null));
             Trim();
             return id;
         }

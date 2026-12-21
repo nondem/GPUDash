@@ -284,6 +284,8 @@ internal sealed class ResponseObserver : IDisposable
             var count = Integer(root, "eval_count") ?? UsageCount(root);
             var duration = Integer(root, "eval_duration");
             var load = Integer(root, "load_duration");
+            var promptCount = Integer(root, "prompt_eval_count") ?? PromptCount(root);
+            var promptDuration = Integer(root, "prompt_eval_duration");
             var model = String(root, "model");
             var reason = FinishReason(root);
             monitor.Update(id, r => r with
@@ -294,7 +296,9 @@ internal sealed class ResponseObserver : IDisposable
                 TokensPerSecond = count is >= 0 && duration is > 0 ? count.Value * 1_000_000_000d / duration.Value : r.TokensPerSecond,
                 LoadMs = load.HasValue ? load.Value / 1_000_000d : r.LoadMs,
                 Model = model ?? r.Model,
-                FinishReason = reason ?? r.FinishReason
+                FinishReason = reason ?? r.FinishReason,
+                PromptTokens = promptCount ?? r.PromptTokens,
+                PromptMs = promptDuration.HasValue ? promptDuration.Value / 1_000_000d : r.PromptMs
             });
         }
         catch (JsonException)
@@ -336,6 +340,15 @@ internal sealed class ResponseObserver : IDisposable
             return Integer(usage, "completion_tokens") ?? Integer(usage, "output_tokens");
         if (root.TryGetProperty("response", out var response) && response.ValueKind == JsonValueKind.Object)
             return UsageCount(response);
+        return null;
+    }
+
+    private static long? PromptCount(JsonElement root)
+    {
+        if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+            return Integer(usage, "prompt_tokens") ?? Integer(usage, "input_tokens");
+        if (root.TryGetProperty("response", out var response) && response.ValueKind == JsonValueKind.Object)
+            return PromptCount(response);
         return null;
     }
 

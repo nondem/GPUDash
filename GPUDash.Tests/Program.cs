@@ -232,14 +232,17 @@ await using (var mock = mockBuilder.Build())
 }
 
 var gpus = NvidiaTelemetry.ParseGpus(
-    "GPU-a, \"GPU, One\", 24576, 8192, 16384, 25, 50, 100.5, 200, 350\n" +
-    "GPU-b, GPU Two, [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A]\n");
+    "GPU-a, \"GPU, One\", 24576, 8192, 16384, 25, 90, 50, 100.5, 200, 350, 1800, 2400\n" +
+    "GPU-b, GPU Two, [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A], [N/A]\n");
 Check(gpus.Count == 2 && gpus[0].Id != gpus[1].Id && gpus[0].Name == "GPU, One",
     "GPU UUIDs and quoted names must remain distinct.");
 Check(gpus[0].TotalMiB == 24576 && gpus[0].FreeMiB == 16384 && gpus[1].TotalMiB is null,
     "GPU memory values and unavailable fields must be preserved.");
 Check(gpus[0].PowerLimitW == 200 && gpus[0].DefaultPowerLimitW == 350 && gpus[1].PowerLimitW is null,
     "GPU power limit values and unavailable fields must be preserved.");
+Check(gpus[0].SmClockMhz == 1800 && gpus[0].MaxSmClockMhz == 2400 && gpus[0].MemoryUtilization == 90 &&
+      gpus[1].SmClockMhz is null,
+    "GPU clock and memory-bandwidth values and unavailable fields must be preserved.");
 Throws<FormatException>(() => NvidiaTelemetry.ParseGpus("GPU-a, missing fields"));
 
 Check(PowerStateTelemetry.ClassifyWattProfile(390, 350) == WattProfile.Max &&
@@ -356,12 +359,12 @@ try
     var recorder = new DiagnosticRecorder(logDirectory);
     var start = DateTimeOffset.UtcNow;
     var session = new SessionInfo("1.0.0", "10.0", "Windows 11", "test-machine", 8, start, "stopped");
-    var snapshot = new DiagnosticSnapshot(2, start, session,
+    var snapshot = new DiagnosticSnapshot(3, start, session,
         TelemetryResult<IReadOnlyList<GpuSample>>.Success(gpus),
         TelemetryResult<SystemSample>.Failure("system unavailable"),
         TelemetryResult<IReadOnlyList<RuntimeProcessSample>>.Success([]),
         TelemetryResult<IReadOnlyList<ModelSample>>.Success(models), [],
-        [new RequestSample(1, "proxy", "/api/chat", start, start, "completed", 200, 120, start, 42.5, 100, 1500, "test-model", "stop", null)],
+        [new RequestSample(1, "proxy", "/api/chat", start, start, "completed", 200, 120, start, 42.5, 100, 1500, "test-model", "stop", null, 2500, 320)],
         TelemetryResult<IReadOnlyList<GpuProcessSample>>.Success([new GpuProcessSample("0", 4242, "ollama", 8192)]),
         "log reader error", capturedAgent);
     var file = await recorder.RecordAsync(snapshot, CancellationToken.None);
@@ -374,7 +377,7 @@ try
     Check(lines.Length == 3 && lines[1].Contains("Model changed") && lines[0].Contains("system unavailable") &&
           lines[0].Contains("\"Agent\":{\"Generation\":") && lines[0].Contains("\"Requests\":[") &&
           lines[0].Contains("\"GpuProcesses\":{\"Value\":[") && lines[0].Contains("\"OllamaLogError\":\"log reader error\"") &&
-          lines[0].Contains("\"SchemaVersion\":2") && lines[0].Contains("\"Session\":{\"AppVersion\":\"1.0.0\"") &&
+          lines[0].Contains("\"SchemaVersion\":3") && lines[0].Contains("\"Session\":{\"AppVersion\":\"1.0.0\"") &&
           lines[0].Contains("\"MachineName\":\"test-machine\"") && lines[0].Contains("\"CpuCores\":8"),
         "Logs must include timed samples, agent data, requests, GPU processes, log-reader errors and transitions.");
     File.Delete(file!);

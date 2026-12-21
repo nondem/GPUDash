@@ -84,18 +84,20 @@ public sealed class Form1 : Form
         AutoSize = true,
         Margin = new Padding(8, 0, 0, 0)
     };
-    private readonly DataGridView gpuGrid = CreateGrid("GPU", "GPU UUID", "Used", "Total", "Free", "Utilization", "Temperature", "Power");
+    private readonly DataGridView gpuGrid = CreateGrid("GPU", "GPU UUID", "Used", "Total", "Free", "Utilization", "Mem util", "Clocks", "Temperature", "Power");
     private readonly DataGridView processGrid = CreateGrid("GPU UUID", "PID", "Process", "VRAM");
     private readonly DataGridView modelGrid = CreateGrid("Model", "Quantization", "Context", "Loaded size", "Reported VRAM", "Size − VRAM*", "Expires at");
     private readonly DataGridView runtimeGrid = CreateGrid("Process", "PID", "CPU (host %)", "Working set", "Private bytes", "Status");
     private readonly DataGridView agentGrid = CreateGrid("Process", "PID", "Started", "State", "CPU %", "RAM (WS)", "Private", "Threads", "Handles", "Exit");
-    private readonly DataGridView requestGrid = CreateGrid("Source", "Started", "Model", "Endpoint", "State", "Elapsed", "First output", "Last output", "Tokens/s", "Tokens", "Load");
+    private readonly DataGridView requestGrid = CreateGrid("Source", "Started", "Model", "Endpoint", "State", "Elapsed", "First output", "Last output", "Tokens/s", "Tokens", "Prompt", "Load");
     private readonly Dictionary<string, string> activeWarnings = new();
     private HashSet<string>? previousModels;
     private HashSet<string>? previousProcesses;
     private readonly List<string> pendingAgentEvents = new();
     private readonly List<string> unsavedEvents = new();
     private readonly Dictionary<long, string> requestStates = new();
+    private readonly Dictionary<long, bool> requestStalled = new();
+    private static readonly TimeSpan StallThreshold = TimeSpan.FromSeconds(30);
     private AgentProcessSample? selectedAgent;
     private (int Id, DateTimeOffset Start)? reportedExit;
     private string? agentInputError;
@@ -583,7 +585,7 @@ public sealed class Form1 : Form
             if (agent is not null || selectedAgent is null) ShowAgent(agent);
             ShowRequests(requests, timestamp, logError, agent);
             var changes = ObserveChanges(gpus, system, runtime, models, agent, power);
-            changes.AddRange(ObserveRequests(requests));
+            changes.AddRange(ObserveRequests(requests, timestamp));
             changes.InsertRange(0, pendingAgentEvents);
             pendingAgentEvents.Clear();
             foreach (var change in changes) AddEvent(change);
@@ -599,7 +601,7 @@ public sealed class Form1 : Form
             try
             {
                 var recordedEvents = unsavedEvents.ToArray();
-                var path = await recorder.RecordAsync(new DiagnosticSnapshot(2, timestamp, BuildSessionInfo(), gpus, system, runtime, models, recordedEvents,
+                var path = await recorder.RecordAsync(new DiagnosticSnapshot(3, timestamp, BuildSessionInfo(), gpus, system, runtime, models, recordedEvents,
                         requests, processes, logError, agent, power), shutdown.Token);
                 if (IsDisposed || shutdown.IsCancellationRequested) return;
                 if (path is not null)
@@ -639,7 +641,7 @@ public sealed class Form1 : Form
         var cpu = agent?.Process.LastCpuActivityAt is { } last ? last.ToLocalTime().ToString("HH:mm:ss") : "not observed";
         requestStatus.Text = $"{passive}. Agent CPU last increased: {cpu}. Log entries can include proxied requests.";
         requestTimeline.Set(requests, now);
-        ReplaceRows(requestGrid, [0, 1, 3], requests.Select(r => new object[]
+        ReplaceRows(requestGrid, [0, 1, 3, 11], requests.Select(r => new object[]
         {
             r.Source, r.StartedAt.ToLocalTime().ToString("HH:mm:ss.fff"), r.Model ?? "N/A", r.Path,
             (r.HttpStatus is { } status ? $"{r.State} ({status})" : r.State) +
@@ -650,11 +652,12 @@ public sealed class Form1 : Form
             r.LastOutputAt is { } last ? last.ToLocalTime().ToString("HH:mm:ss.fff") : "N/A",
             r.TokensPerSecond is { } rate ? $"{rate:0.0}" : "N/A",
             r.OutputTokens?.ToString() ?? "N/A",
+            r.PromptTokens is { } prompt ? $"{prompt}" + (r.PromptMs is { } promptMs ? $" ({promptMs / 1000:0.00}s)" : "") : "N/A",
             r.LoadMs is { } load ? $"{load / 1000:0.00} s" : "N/A"
         }));
     }
 
-    private IEnumerable<string> ObserveRequests(IReadOnlyList<RequestSample> requests)
+    private IEnumerable<string> ObserveRequests(IReadOnlyList<RequestSample> requests, DateTimeOffset now)
     {
         var changes = new List<string>();
         foreach (var request in requests)
@@ -662,23 +665,46 @@ public sealed class Form1 : Form
             var state = request.CompletedAt is null ? "Running" : request.State;
             if (!requestStates.TryGetValue(request.Id, out var previous))
                 changes.Add($"{request.Source} request started: {request.Path} at {request.StartedAt.ToLocalTime():HH:mm:ss.fff}.");
+            if (request.CompletedAt is null)
+            {
+                var silentFor = request.LastOutputAt is { } lastAt
+                    ? now - lastAt
+                    : now - request.StartedAt;
+                var stalled = silentFor > StallThreshold;
+                if (stalled && !requestStalled.GetValueOrDefault(request.Id))
+                {
+                    requestStalled[request.Id] = true;
+                    changes.Add($"{request.Source} request stalled: {request.Path}; no output for {silentFor.TotalSeconds:0}s " +
+                        $"(started {request.StartedAt.ToLocalTime():HH:mm:ss.fff}; model {request.Model ?? "N/A"}).");
+                }
+                else if (!stalled && requestStalled.GetValueOrDefault(request.Id))
+                {
+                    requestStalled[request.Id] = false;
+                    changes.Add($"{request.Source} request resumed: {request.Path}; output observed again at {request.LastOutputAt?.ToLocalTime():HH:mm:ss.fff}.");
+                }
+            }
             if (request.CompletedAt is not null && previous != state)
             {
+                requestStalled.Remove(request.Id);
                 var elapsed = (request.CompletedAt.Value - request.StartedAt).TotalSeconds;
                 var first = request.FirstOutputMs is { } ms ? $"{ms / 1000:0.00}s" : "N/A";
                 var rate = request.TokensPerSecond is { } value ? $"{value:0.0}" : "N/A";
                 var last = request.LastOutputAt is { } at ? at.ToLocalTime().ToString("HH:mm:ss.fff") : "N/A";
                 var load = request.LoadMs is { } loadMs ? $"{loadMs / 1000:0.00}s" : "N/A";
+                var prompt = request.PromptTokens is { } promptTokens
+                    ? $"{promptTokens} prompt tokens" + (request.PromptMs is { } promptMs ? $", {promptMs / 1000:0.00}s prompt processing" : "")
+                    : "prompt N/A";
                 changes.Add($"{request.Source} request {request.State.ToLowerInvariant()}: {request.Path}; " +
                     $"HTTP {request.HttpStatus?.ToString() ?? "N/A"}; {elapsed:0.00}s; first output {first}; " +
                     $"last output {last}; {request.OutputTokens?.ToString() ?? "N/A"} tokens; {rate} tokens/s; " +
-                    $"load {load}; model {request.Model ?? "N/A"}; finish reason {request.FinishReason ?? "N/A"}." +
+                    $"{prompt}; load {load}; model {request.Model ?? "N/A"}; finish reason {request.FinishReason ?? "N/A"}." +
                     (request.MetricNote is null ? "" : $" {request.MetricNote}."));
             }
             requestStates[request.Id] = state;
         }
         var retained = requests.Select(r => r.Id).ToHashSet();
         foreach (var id in requestStates.Keys.Where(id => !retained.Contains(id)).ToArray()) requestStates.Remove(id);
+        foreach (var id in requestStalled.Keys.Where(id => !retained.Contains(id)).ToArray()) requestStalled.Remove(id);
         return changes;
     }
 
@@ -785,7 +811,9 @@ public sealed class Form1 : Form
         ReplaceRows(gpuGrid, [1], gpus.Value?.Select(g => new object[]
         {
             g.Name, g.Id, MiB(g.UsedMiB), MiB(g.TotalMiB), MiB(g.FreeMiB),
-            Number(g.Utilization, "%"), Number(g.Temperature, "°C"), Number(g.Power, "W")
+            Number(g.Utilization, "%"), Number(g.MemoryUtilization, "%"),
+            g.SmClockMhz is { } sm && g.MaxSmClockMhz is { } maxSm ? $"{sm:0} / {maxSm:0} MHz" : "N/A",
+            Number(g.Temperature, "°C"), Number(g.Power, "W")
         }));
         processStatus.Text = processes.Error is not null ? $"Unavailable: {processes.Error}" :
             "NVIDIA-reported processes; per-process VRAM is often unavailable on Windows.";
@@ -1113,7 +1141,7 @@ public sealed class Form1 : Form
         var requests = requestMonitor.Snapshot();
         var csv = new StringBuilder();
         csv.AppendLine("Source,Started,Model,Endpoint,State,Http status,Elapsed seconds,First output seconds," +
-                       "Last output,Tokens per second,Output tokens,Load seconds,Finish reason,Metric note");
+                       "Last output,Tokens per second,Output tokens,Prompt tokens,Prompt seconds,Load seconds,Finish reason,Metric note");
         foreach (var r in requests)
         {
             var elapsed = Math.Max(0, ((r.CompletedAt ?? DateTimeOffset.UtcNow) - r.StartedAt).TotalSeconds);
@@ -1125,6 +1153,8 @@ public sealed class Form1 : Form
                 r.LastOutputAt?.ToLocalTime().ToString("O") ?? "N/A",
                 r.TokensPerSecond?.ToString("0.###") ?? "N/A",
                 r.OutputTokens?.ToString() ?? "N/A",
+                r.PromptTokens?.ToString() ?? "N/A",
+                r.PromptMs is { } promptMs ? (promptMs / 1000d).ToString("0.###") : "N/A",
                 r.LoadMs is { } load ? (load / 1000d).ToString("0.###") : "N/A",
                 r.FinishReason ?? "N/A", r.MetricNote ?? "N/A"
             };

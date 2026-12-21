@@ -108,7 +108,10 @@ changes.
 ## Telemetry and metric semantics
 
 - NVIDIA data comes from two independent `nvidia-smi` CSV queries, one for
-  GPUs and one for compute processes. The executable is looked up in the
+  GPUs and one for compute processes. The GPU query requests 13 fields:
+  uuid, name, memory total/used/free, `utilization.gpu`,
+  `utilization.memory`, temperature, power draw/limit/default limit,
+  `clocks.sm`, and `clocks.max.sm`. The executable is looked up in the
   Windows system directory and then `%ProgramFiles%\NVIDIA Corporation\NVSMI`;
   queries have a five-second timeout. Preserve quoted CSV fields, UUID-based
   GPU identity, and nullable driver-dependent metrics.
@@ -167,7 +170,11 @@ text/thinking/tool output, last output, reported counts and durations, model,
 and recognized finish reason. First output is not necessarily the first token;
 non-streaming responses do not have a first-output measurement. Native
 `eval_count / eval_duration` gives tokens per second after converting
-nanoseconds. Compressed, malformed, oversized, or unsupported responses may
+nanoseconds; `prompt_eval_count` / `prompt_eval_duration` supply the
+prompt-token count and prompt-processing time. OpenAI-compatible responses
+supply the prompt-token count from `usage.prompt_tokens` or
+`usage.input_tokens` (via the `PromptCount` helper, which also recurses into
+`response`). Compressed, malformed, oversized, or unsupported responses may
 still be forwarded but have incomplete metrics and a visible note.
 
 Do not persist prompts, responses, raw access-log lines, or client credentials
@@ -181,11 +188,18 @@ GPUDash's control.
 `%LOCALAPPDATA%\GPUDash\telemetry-YYYY-MM-DD.jsonl` files. Snapshots normally
 occur about every ten seconds; pending events cause an earlier write on a
 refresh. Events include warnings, model/process changes, agent and request
-transitions, and proxy status. Each snapshot also records the request samples
-(model, endpoint, state, HTTP status, first/last output, tokens/s, tokens,
-load, finish reason), GPU compute processes, the Ollama log-reader error when
-present, and the selected-agent observation. No automatic log retention is
-implemented.
+transitions (including stall/resume), and proxy status. Each snapshot carries
+a `SchemaVersion` (currently 3) and records the request samples (model,
+endpoint, state, HTTP status, first/last output, tokens/s, output tokens,
+prompt tokens, prompt seconds, load, finish reason), GPU compute processes,
+the Ollama log-reader error when present, and the selected-agent observation.
+No automatic log retention is implemented.
+
+`Form1.ObserveRequests` tracks per-request output silence: a running request
+with no output for more than 30 seconds (`StallThreshold`) emits a one-time
+"request stalled" event; output resuming emits "request resumed". Flags are
+kept in `requestStalled` and cleared on completion or when the request is no
+longer retained.
 Logging errors appear in the UI and pending events remain for retry.
 
 `Form1` snapshots `unsavedEvents` before awaiting a write and removes only that

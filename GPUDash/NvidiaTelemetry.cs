@@ -7,7 +7,8 @@ namespace GPUDash;
 
 internal sealed record GpuSample(string Id, string Name, double? TotalMiB, double? UsedMiB,
     double? FreeMiB, double? Utilization, double? Temperature, double? Power,
-    double? PowerLimitW, double? DefaultPowerLimitW);
+    double? PowerLimitW, double? DefaultPowerLimitW,
+    double? SmClockMhz, double? MaxSmClockMhz, double? MemoryUtilization);
 
 internal sealed record GpuProcessSample(string GpuId, int ProcessId, string Name, double? UsedMiB);
 
@@ -19,7 +20,7 @@ internal sealed record TelemetryResult<T>(T? Value, string? Error, double? Durat
 
 internal sealed class NvidiaTelemetry
 {
-    private const string GpuQuery = "--query-gpu=uuid,name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu,power.draw,power.limit,power.default_limit";
+    private const string GpuQuery = "--query-gpu=uuid,name,memory.total,memory.used,memory.free,utilization.gpu,utilization.memory,temperature.gpu,power.draw,power.limit,power.default_limit,clocks.sm,clocks.max.sm";
     private const string ProcessQuery = "--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory";
     private readonly string executable;
 
@@ -105,15 +106,15 @@ internal sealed class NvidiaTelemetry
     internal static IReadOnlyList<GpuSample> ParseGpus(string csv)
     {
         var samples = new List<GpuSample>();
-        foreach (var fields in ReadCsv(csv, 10))
+        foreach (var fields in ReadCsv(csv, 13))
         {
             if (string.IsNullOrWhiteSpace(fields[0]) || string.IsNullOrWhiteSpace(fields[1]))
             {
                 throw new FormatException("NVIDIA returned a GPU without an identity.");
             }
             samples.Add(new GpuSample(fields[0].Trim(), fields[1].Trim(), Number(fields[2]), Number(fields[3]),
-                Number(fields[4]), Number(fields[5]), Number(fields[6]), Number(fields[7]),
-                Number(fields[8]), Number(fields[9])));
+                Number(fields[4]), Number(fields[5]), Number(fields[7]), Number(fields[8]),
+                Number(fields[9]), Number(fields[10]), Number(fields[11]), Number(fields[12]), Number(fields[6])));
         }
         return samples;
     }

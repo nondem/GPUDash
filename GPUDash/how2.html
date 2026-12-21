@@ -243,6 +243,16 @@
         <div class="value">Watt profile + undervolt</div>
         <div class="desc">Your watt-limit profile (Max / Medium / Low / Capped) and MSI Afterburner undervolt / custom VF curve. A capped GPU is <em>supposed</em> to be slower — don't mistake it for a stall.</div>
       </div>
+      <div class="mini teal">
+        <div class="label">🕐 GPU clocks</div>
+        <div class="value">SM clock vs max</div>
+        <div class="desc">NVIDIA GPUs tab → <strong>Clocks</strong> column (current / max MHz). A clock far below max while utilization is high = throttling (power, thermal, or your undervolt).</div>
+      </div>
+      <div class="mini purple">
+        <div class="label">📊 Prompt split</div>
+        <div class="value">Prompt vs generation</div>
+        <div class="desc">Requests tab → <strong>Prompt</strong> column: prompt tokens + prompt-processing time. A huge prompt with a long prompt phase = slow prefill, not slow generation.</div>
+      </div>
       <div class="mini red">
         <div class="label">Observed events</div>
         <div class="value">Warnings &amp; changes</div>
@@ -270,8 +280,9 @@
       processes; only the chosen PID is watched, not its children.</p>
       <p><strong>4. (Recommended) Start the proxy</strong> (Requests tab → <strong>Start proxy</strong>), then point
       your agent's Ollama base URL at <code>http://127.0.0.1:2786</code> (or set
-      <code>OLLAMA_HOST=http://127.0.0.1:2786</code>). This unlocks first-output time, tokens/s, and finish
-      reasons. Without it you still see completed requests from Ollama's access log — just with less detail.</p>
+      <code>OLLAMA_HOST=http://127.0.0.1:2786</code>). This unlocks first-output time, tokens/s, the
+      prompt/generation token split, and finish reasons. Without it you still see completed requests from
+      Ollama's access log — just with less detail.</p>
       <p><strong>5. Reproduce the problem</strong> with the dashboard open. That's it — everything else is reading.</p>
     </div>
     <div class="callout warn">
@@ -330,6 +341,20 @@
         </div>
 
         <div class="step">
+          <div class="icon">⏱️</div>
+          <div class="body">
+            <div class="q">Observed events: "request stalled"?</div>
+            <div class="a">
+              <ul>
+                <li><span class="tag bad">stalled</span> GPU Dash flags a request automatically when it goes <strong>30+ seconds without output</strong> and records "request stalled … no output for Ns". A matching "request resumed" event tells you how long the silence lasted.</li>
+                <li><span class="tag info">prompt phase</span> If the stall is at the <em>start</em> of the request, check the <strong>Prompt</strong> column after completion — a large prompt token count with a long prompt-processing time means the prefill phase was the slow part.</li>
+                <li><span class="tag info">clocks</span> Check the <strong>Clocks</strong> column in the NVIDIA GPUs tab: SM clock far below max while utilization is high points to throttling (power cap, heat, or undervolt) rather than a hang.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
           <div class="icon">📦</div>
           <div class="body">
             <div class="q">Models tab: is the model still loaded?</div>
@@ -363,6 +388,10 @@
         <tr>
           <td><strong>tokens/s + Tokens</strong> across repeats</td>
           <td>Identical short responses → the model keeps returning the same answer. Long responses with low throughput → the agent is re-processing the same context.</td>
+        </tr>
+        <tr>
+          <td><strong>Prompt</strong> column across repeats</td>
+          <td>Prompt tokens growing with each repeat → the agent is re-sending an ever-larger context. Prompt tokens flat but prompt-processing time growing → the GPU is slowing down (check clocks and power state).</td>
         </tr>
         <tr>
           <td><strong>Agent working set</strong></td>
@@ -449,6 +478,11 @@
           <td>Did the agent's CPU stop at the same moment as the stall? (Resets when tracking starts/stops.)</td>
         </tr>
       </table>
+      <p style="margin-top: 14px;">The <strong>NVIDIA GPUs</strong> tab adds two columns beyond the basics:
+      <strong>Mem util</strong> (memory-bandwidth utilization — high while compute utilization is low means the
+      GPU is memory-bound) and <strong>Clocks</strong> (current / max SM clock in MHz — a sustained gap between
+      the two while the GPU is busy is throttling). Both come from <code>nvidia-smi</code> and are recorded in
+      the diagnostic log with every snapshot.</p>
       <div class="legend">
         <span><span class="swatch" style="background: var(--teal);"></span>Proxy-observed request</span>
         <span><span class="swatch" style="background: var(--grey);"></span>Completed request (Ollama access log)</span>

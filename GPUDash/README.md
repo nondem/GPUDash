@@ -56,7 +56,8 @@ below its default power limit, teal otherwise.
 
 The lower tabs show the selected **Agent process**, **Requests**, **Models**,
 **NVIDIA GPUs**, **Ollama processes**, and NVIDIA-reported **GPU processes**.
-The GPU table includes utilization, temperature, and power where available.
+The GPU table includes utilization, memory-bandwidth utilization, SM clocks
+(current and maximum), temperature, and power where available.
 Telemetry refresh is targeted at every two seconds; slow providers may delay
 updates. The observed-events panel shows recent warnings and changes.
 
@@ -134,7 +135,14 @@ The **Requests** tab shows a ten-minute request timeline and recent request
 details. Teal bars are proxy observations; gray bars are completed requests
 from Ollama's access log; the amber mark is the first streamed output observed
 by the proxy. It retains up to 200 recent entries, while preserving active
-requests. The existing charts and the agent's last CPU activity can be
+requests. The request table includes a **Prompt** column with the prompt
+token count and prompt-processing time when Ollama reports them.
+
+Stall detection: while a request is active, if no output is observed for more
+than 30 seconds, the observed-events panel records a "request stalled" event
+with the silent duration; a "request resumed" event is recorded when output
+appears again. These are observations of output silence, not proof of the
+cause. The existing charts and the agent's last CPU activity can be
 compared by timestamp. These observations do not prove which client sent a
 request or why an agent stopped.
 
@@ -177,9 +185,11 @@ response item containing text, thinking, or a tool call. It is not necessarily
 the first generated token. For non-streaming responses it is `N/A`. Last output
 is the time of the most recently observed output item. Native Ollama responses
 can provide output-token count, generation tokens/second
-(`eval_count / eval_duration`), and model load time on completion, plus the
-model name and recognized finish reason when supplied.
-OpenAI-compatible responses can supply an output-token count and finish reason;
+(`eval_count / eval_duration`), prompt-token count and prompt-processing time
+(`prompt_eval_count` / `prompt_eval_duration`), and model load time on
+completion, plus the model name and recognized finish reason when supplied.
+OpenAI-compatible responses can supply an output-token count, prompt-token
+count (`usage.prompt_tokens` / `usage.input_tokens`), and finish reason;
 throughput is `N/A` unless Ollama supplies the required timing. No token count
 is inferred from stream chunks. Compressed, oversized, malformed, or unsupported
 response formats are forwarded unchanged, with a metrics limitation shown in
@@ -196,9 +206,12 @@ Use **Open log folder** in the footer to open this directory in File Explorer,
 or **View logs** to open the latest log file in Notepad. **Clear logs**
 deletes every file in the log folder after a confirmation prompt. **How to use**
 opens the bundled `how2.html` troubleshooting guide in the default browser.
-Entries can include model names, GPU identifiers, process names and IDs,
-memory and CPU measurements, provider errors, matching Windows crash/hang
-details, and request endpoints, timings, status, and available token metrics.
+Entries can include model names, GPU identifiers (with clocks and
+memory-bandwidth utilization), process names and IDs, memory and CPU
+measurements, provider errors, matching Windows crash/hang details, request
+endpoints, timings, status, output and prompt token metrics, and
+stall/resume events. Each snapshot carries a `SchemaVersion` (currently 3)
+so log consumers can detect format changes.
 The GPUDash logs do **not** contain prompts or responses. The proxy reads
 response content transiently to detect output and extract metrics. Ollama's
 own logs are separate and are not controlled by GPUDash.
