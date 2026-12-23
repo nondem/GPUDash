@@ -33,9 +33,10 @@ public sealed class Form1 : Form
         Text = "Power state: waiting for telemetry",
         Dock = DockStyle.Fill,
         TextAlign = ContentAlignment.MiddleLeft,
-        BackColor = Color.FromArgb(25, 32, 48),
-        ForeColor = Color.FromArgb(176, 190, 207),
-        Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+        BackColor = SystemColors.Control,
+        ForeColor = SystemColors.ControlText,
+        AutoSize = true,
+        Font = DashboardSizing.Font(8.5f, FontStyle.Bold),
         Padding = new Padding(14, 0, 8, 0)
     };
     private readonly HistoryChart history = new();
@@ -44,6 +45,7 @@ public sealed class Form1 : Form
     private readonly RichTextBox events = new();
     private readonly List<string> eventMessages = new();
     private readonly Label footer = CreateStatus();
+    private readonly ToolTip footerToolTip = new();
     private readonly Label gpuStatus = CreateStatus();
     private readonly Label processStatus = CreateStatus();
     private readonly Label modelStatus = CreateStatus();
@@ -58,7 +60,7 @@ public sealed class Form1 : Form
         DropDownStyle = ComboBoxStyle.DropDown,
         AutoCompleteMode = AutoCompleteMode.SuggestAppend,
         AutoCompleteSource = AutoCompleteSource.ListItems,
-        FlatStyle = FlatStyle.Flat
+        FlatStyle = FlatStyle.Standard
     };
     private readonly Button openLogFolder = new()
     {
@@ -103,6 +105,7 @@ public sealed class Form1 : Form
     private string? agentInputError;
     private bool refreshing;
     private bool resourcesDisposed;
+    private bool updatingLayout;
     private string? lastLogError;
     private string logPath = "Preparing local log…";
 
@@ -113,33 +116,50 @@ public sealed class Form1 : Form
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ollama", "server.log"), requestMonitor);
         proxy = new OllamaProxy(requestMonitor);
         Text = "GPU Dash — Local LLM telemetry";
-        BackColor = Color.FromArgb(13, 19, 30);
-        ForeColor = Color.White;
-        ClientSize = new Size(1240, 900);
-        MinimumSize = new Size(960, 720);
+        BackColor = SystemColors.Control;
+        ForeColor = SystemColors.ControlText;
+        ClientSize = new Size(992, 720);
         StartPosition = FormStartPosition.CenterScreen;
-        Font = new Font("Segoe UI", 9);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = DashboardSizing.Font(9);
+        Padding = new Padding(1);
+        AutoScroll = true;
 
         var root = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12),
+            Padding = new Padding(16, 11, 16, 10), Margin = Padding.Empty,
             ColumnCount = 1, RowCount = 5
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 73));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 174));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(CreateHeader(), 0, 0);
         root.Controls.Add(CreateCards(), 0, 1);
         root.Controls.Add(CreateOverview(), 0, 2);
-        root.Controls.Add(CreateTabs(), 0, 3);
-        footer.Dock = DockStyle.Fill;
+        var tabs = CreateTabs();
+        root.Controls.Add(tabs, 0, 3);
+        footer.AutoSize = false;
+        footer.AutoEllipsis = true;
+        footer.UseMnemonic = false;
+        footer.Margin = Padding.Empty;
+        footer.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         footer.TextAlign = ContentAlignment.MiddleLeft;
         footer.Text = "Waiting for telemetry…";
+        footer.Font = DashboardSizing.Font(8.5f);
+        footer.Height = footer.Font.Height + 2;
+        footer.FontChanged += (_, _) => footer.Height = footer.Font.Height + 2;
+        footer.Padding = new Padding(4, 0, 8, 0);
+        footer.TextChanged += (_, _) => footerToolTip.SetToolTip(footer, footer.Text);
+        footerToolTip.SetToolTip(footer, footer.Text);
         var footerLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 5,
             RowCount = 1,
             Margin = Padding.Empty
@@ -150,16 +170,39 @@ public sealed class Form1 : Form
         footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footerLayout.Controls.Add(footer, 0, 0);
+        StyleButton(clearLogs);
         clearLogs.Click += (_, _) => ClearLogs();
         footerLayout.Controls.Add(clearLogs, 1, 0);
+        StyleButton(howTo);
         howTo.Click += (_, _) => OpenHowTo();
         footerLayout.Controls.Add(howTo, 2, 0);
+        StyleButton(openLogFolder);
         openLogFolder.Click += (_, _) => OpenLogFolder();
         footerLayout.Controls.Add(openLogFolder, 3, 0);
+        StyleButton(viewLogs);
         viewLogs.Click += (_, _) => ViewLogs();
         footerLayout.Controls.Add(viewLogs, 4, 0);
         root.Controls.Add(footerLayout, 0, 4);
         Controls.Add(root);
+        footer.Height = footer.Font.Height + 2;
+        powerState.MinimumSize = new Size(0, powerState.Font.Height + DashboardSizing.Pixels(8, DeviceDpi));
+        foreach (var grid in new[] { gpuGrid, processGrid, modelGrid, runtimeGrid, agentGrid, requestGrid })
+        {
+            foreach (DataGridViewColumn column in grid.Columns)
+                column.MinimumWidth = DashboardSizing.Pixels(75, DeviceDpi);
+        }
+        root.Layout += (_, _) => UpdateDashboardLayout(root, footerLayout, tabs);
+        Layout += (_, _) => UpdateDashboardLayout(root, footerLayout, tabs);
+        Load += (_, _) =>
+        {
+            UpdateDashboardLayout(root, footerLayout, tabs);
+            var area = Screen.FromControl(this).WorkingArea;
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            Location = new Point(
+                Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)),
+                Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        };
+        UpdateDashboardLayout(root, footerLayout, tabs);
 
         gpuStatus.Text = processStatus.Text = modelStatus.Text = runtimeStatus.Text = "Waiting for telemetry…";
         refreshTimer.Tick += async (_, _) => await RefreshTelemetryAsync();
@@ -175,36 +218,148 @@ public sealed class Form1 : Form
         };
     }
 
+    private void UpdateDashboardLayout(TableLayoutPanel root, TableLayoutPanel footerLayout, TabControl tabs)
+    {
+        if (updatingLayout || Disposing || IsDisposed || tabs.Disposing || tabs.IsDisposed) return;
+        updatingLayout = true;
+        try
+        {
+            var scale = DashboardSizing.Scale * DeviceDpi / 96f;
+            var footerWidth = footerLayout.Controls.OfType<Button>()
+                .Sum(button => button.GetPreferredSize(Size.Empty).Width + button.Margin.Horizontal);
+            var tabWidth = tabs.TabPages.Cast<TabPage>().Sum(page =>
+                TextRenderer.MeasureText(page.Text, tabs.Font).Width + tabs.Padding.X * 2 +
+                    SystemInformation.Border3DSize.Width * 2);
+            var requiredWidth = Math.Max((int)Math.Ceiling(960 * scale),
+                Math.Max(footerWidth + (int)Math.Ceiling(240 * scale), tabWidth));
+            var cards = (TableLayoutPanel)root.GetControlFromPosition(0, 1)!;
+            var cardItems = cards.Controls.OfType<MetricCard>().ToArray();
+            requiredWidth = Math.Max(requiredWidth,
+                cardItems.Max(card => card.GetPreferredSize(Size.Empty).Width) * cardItems.Length +
+                    cardItems.Sum(card => card.Margin.Horizontal));
+            foreach (var page in tabs.TabPages.Cast<TabPage>().SelectMany(page => page.Controls.Cast<Control>()))
+            {
+                foreach (var layout in page.Controls.OfType<TableLayoutPanel>())
+                {
+                    foreach (var toolbar in layout.Controls.OfType<FlowLayoutPanel>())
+                        requiredWidth = Math.Max(requiredWidth,
+                            FlowWidth(toolbar) + page.Padding.Horizontal + layout.Margin.Horizontal);
+                }
+            }
+
+            var rootWidth = Math.Max(ClientSize.Width - Padding.Horizontal,
+                requiredWidth + root.Padding.Horizontal);
+            var contentWidth = rootWidth - root.Padding.Horizontal;
+            var cardWidth = Math.Max(1, contentWidth / cardItems.Length - cardItems.Max(card => card.Margin.Horizontal));
+            var cardHeight = cardItems.Max(card => card.GetPreferredSize(new Size(cardWidth, 0)).Height);
+            powerState.MinimumSize = new Size(0, powerState.Font.Height + DashboardSizing.Pixels(8, DeviceDpi));
+            cards.RowStyles[0].SizeType = SizeType.Absolute;
+            cards.RowStyles[0].Height = cardHeight;
+            var cardsHeight = cardHeight + Math.Max(powerState.MinimumSize.Height,
+                powerState.GetPreferredSize(new Size(contentWidth, 0)).Height) + powerState.Margin.Vertical;
+            cards.MinimumSize = new Size(0, cardsHeight);
+            var header = root.GetControlFromPosition(0, 0)!;
+            var headerHeight = header.GetPreferredSize(new Size(contentWidth, 0)).Height;
+            var overview = (TableLayoutPanel)root.GetControlFromPosition(0, 2)!;
+            var chartPanel = (TableLayoutPanel)overview.GetControlFromPosition(0, 0)!;
+            var legend = chartPanel.GetControlFromPosition(0, 0)!;
+            var legendHeight = legend.GetPreferredSize(new Size((int)(contentWidth * 0.63f), 0)).Height;
+            var overviewHeight = legendHeight + history.Font.Height * 4 +
+                DashboardSizing.Pixels(40, DeviceDpi) + overview.Padding.Vertical;
+            var tabsHeight = (int)Math.Ceiling(240 * scale);
+            foreach (var page in tabs.TabPages.Cast<TabPage>().SelectMany(page => page.Controls.Cast<Control>()))
+            {
+                foreach (var layout in page.Controls.OfType<TableLayoutPanel>())
+                {
+                    var pageWidth = Math.Max(1, contentWidth - page.Padding.Horizontal - layout.Margin.Horizontal);
+                    var statusHeight = layout.Controls.Cast<Control>()
+                        .Where(control => control is Label or FlowLayoutPanel)
+                        .Sum(control => control.GetPreferredSize(new Size(pageWidth, 0)).Height + control.Margin.Vertical);
+                    var grid = layout.Controls.OfType<DataGridView>().Single();
+                    var gridHeight = grid.ColumnHeadersHeight + grid.RowTemplate.Height * 3;
+                    var timelineHeight = layout.Controls.OfType<RequestTimeline>().Any() ? requestTimeline.Font.Height * 4 : 0;
+                    tabsHeight = Math.Max(tabsHeight, statusHeight + gridHeight + timelineHeight +
+                        page.Padding.Vertical + layout.Margin.Vertical + tabs.Height - tabs.DisplayRectangle.Height);
+                }
+            }
+            var flexibleHeight = Math.Max((overviewHeight + overview.Margin.Vertical) / 0.42f, tabsHeight / 0.58f);
+            var footerHeight = footerLayout.GetPreferredSize(Size.Empty).Height;
+            var minimumRootSize = new Size(requiredWidth + root.Padding.Horizontal,
+                headerHeight + header.Margin.Vertical + cardsHeight + cards.Margin.Vertical +
+                    (int)Math.Ceiling(flexibleHeight) + footerHeight + root.Padding.Vertical);
+            root.Size = new Size(rootWidth, Math.Max(ClientSize.Height - Padding.Vertical, minimumRootSize.Height));
+            AutoScrollMinSize = minimumRootSize + new Size(Padding.Horizontal, Padding.Vertical);
+            var requiredWindowSize = SizeFromClientSize(AutoScrollMinSize);
+            var area = Screen.FromControl(this).WorkingArea;
+            var minimumSize = new Size(Math.Min(requiredWindowSize.Width, area.Width),
+                Math.Min(requiredWindowSize.Height, area.Height));
+            if (MinimumSize != minimumSize)
+                MinimumSize = minimumSize;
+        }
+        finally
+        {
+            updatingLayout = false;
+        }
+    }
+
+    private static int FlowWidth(FlowLayoutPanel flow) =>
+        flow.Padding.Horizontal + flow.Margin.Horizontal + flow.Controls.Cast<Control>()
+            .Sum(control => (control.AutoSize ? control.GetPreferredSize(Size.Empty).Width : control.Width) +
+                control.Margin.Horizontal);
+
     private Control CreateHeader()
     {
-        var panel = new Panel { Dock = DockStyle.Fill };
+        var panel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 6)
+        };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.Controls.Add(new Label
         {
-            Text = "GPU DASH", AutoSize = true, Location = new Point(0, 0),
-            ForeColor = Color.White, Font = new Font("Segoe UI", 17, FontStyle.Bold)
-        });
-        panel.Controls.Add(new Label
+            Text = "GPU DASH", AutoSize = true, Margin = Padding.Empty,
+            ForeColor = SystemColors.ControlText, Font = DashboardSizing.Font(20, FontStyle.Bold),
+            Anchor = AnchorStyles.Left
+        }, 0, 0);
+        var subtitle = new Label
         {
-            Text = "LOCAL MODEL HEALTH  /  HEADROOM, NOT GUESSWORK",
-            AutoSize = true, Location = new Point(2, 43),
-            ForeColor = Color.FromArgb(150, 168, 189), Font = new Font("Segoe UI", 8.5f)
-        });
+            Text = "LOCAL MODEL HEALTH  /  LIVE RESOURCE TELEMETRY",
+            AutoSize = true, Margin = new Padding(0, 4, 0, 0),
+            ForeColor = SystemColors.ControlText, Font = DashboardSizing.Font(8.5f)
+        };
+        panel.Controls.Add(subtitle, 0, 1);
+        panel.SetColumnSpan(subtitle, 2);
+        var live = new Label
+        {
+            Text = "●  LIVE",
+            AutoSize = true,
+            Anchor = AnchorStyles.Right,
+            ForeColor = SystemColors.ControlText,
+            Font = DashboardSizing.Font(9, FontStyle.Bold),
+            Margin = new Padding(0)
+        };
+        panel.Controls.Add(live, 1, 0);
         return panel;
     }
 
     private Control CreateCards()
     {
-        var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2 };
+        var cards = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 5, RowCount = 2 };
         for (var i = 0; i < 5; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
         cards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        cards.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-        foreach (var card in new[] { vramCard, gpuLoadCard, ramCard, commitCard, contextCard })
+        cards.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var cardItems = new[] { vramCard, gpuLoadCard, ramCard, commitCard, contextCard };
+        for (var i = 0; i < cardItems.Length; i++)
         {
-            card.Dock = DockStyle.Fill;
-            cards.Controls.Add(card);
+            cardItems[i].Dock = DockStyle.Fill;
+            cardItems[i].Margin = new Padding(i == 0 ? 0 : 4, 0, i == cardItems.Length - 1 ? 0 : 4, 0);
+            cards.Controls.Add(cardItems[i]);
         }
         cards.SetColumnSpan(powerState, 5);
-        cards.Controls.Add(powerState, 1, 1);
+        cards.Controls.Add(powerState, 0, 1);
         return cards;
     }
 
@@ -216,21 +371,21 @@ public sealed class Form1 : Form
         var chartPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
-            BackColor = Color.FromArgb(25, 32, 48), Margin = new Padding(0, 0, 8, 0)
+            BackColor = SystemColors.Window, Margin = new Padding(0, 0, 8, 0)
         };
-        chartPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
+        chartPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         chartPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var legend = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12, 4, 0, 0), WrapContents = false };
-        var chartTitle = Legend("HEADROOM", Color.White);
-        var gpuLegend = Legend("● GPU", Color.FromArgb(86, 211, 191));
-        var ramLegend = Legend("● RAM", Color.FromArgb(166, 152, 255));
-        var commitLegend = Legend("● COMMIT", Color.FromArgb(255, 194, 96));
+        chartPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var legend = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12, 4, 0, 0), WrapContents = true };
+        var chartTitle = Legend("HEADROOM", SystemColors.WindowText);
+        var gpuLegend = Legend("● GPU", HistoryChart.VramColor);
+        var ramLegend = Legend("● RAM", HistoryChart.RamColor);
+        var commitLegend = Legend("● COMMIT", HistoryChart.CommitColor);
         var toggle = new Button
         {
-            Text = "Activity →", Width = 105, Height = 29, FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 8.5f),
-            ForeColor = Color.White, BackColor = Color.FromArgb(40, 53, 72), Margin = new Padding(0)
+            Text = "Activity →", AutoSize = true
         };
+        StyleButton(toggle);
         legend.Controls.AddRange([chartTitle, gpuLegend, ramLegend, commitLegend, toggle]);
         chartPanel.Controls.Add(legend, 0, 0);
         history.Dock = DockStyle.Fill;
@@ -258,17 +413,19 @@ public sealed class Form1 : Form
         chartPanel.Controls.Add(chartHost, 0, 1);
         overview.Controls.Add(chartPanel, 0, 0);
 
-        var eventPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.FromArgb(25, 32, 48) };
-        eventPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        var eventPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = SystemColors.Window };
+        eventPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        eventPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         eventPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         eventPanel.Controls.Add(new Label
         {
-            Text = "  OBSERVED EVENTS", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.White, Font = new Font("Segoe UI", 9, FontStyle.Bold)
+            Text = "OBSERVED EVENTS", Dock = DockStyle.Fill, AutoSize = true,
+            Padding = new Padding(10, 6, 10, 6), TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = SystemColors.WindowText, Font = DashboardSizing.Font(9, FontStyle.Bold)
         }, 0, 0);
         events.Dock = DockStyle.Fill;
-        events.BackColor = Color.FromArgb(25, 32, 48);
-        events.ForeColor = Color.FromArgb(197, 209, 224);
+        events.BackColor = SystemColors.Window;
+        events.ForeColor = SystemColors.WindowText;
         events.BorderStyle = BorderStyle.None;
         events.ReadOnly = true;
         events.DetectUrls = false;
@@ -282,36 +439,16 @@ public sealed class Form1 : Form
     private static Label Legend(string text, Color color) => new()
     {
         Text = text, AutoSize = true, ForeColor = color,
-        Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Margin = new Padding(0, 0, 12, 0)
+        Font = DashboardSizing.Font(8.5f, FontStyle.Bold), Margin = new Padding(0, 0, 12, 0)
     };
 
-    private Control CreateTabs()
+    private TabControl CreateTabs()
     {
-        var shell = new TableLayoutPanel
+        var tabs = new TabControl
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(13, 19, 30),
-            ColumnCount = 1,
-            RowCount = 2,
-            Margin = new Padding(0)
-        };
-        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var strip = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(13, 19, 30),
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0),
-            Margin = new Padding(0)
-        };
-        var content = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(25, 32, 48),
-            BorderStyle = BorderStyle.None,
+            Multiline = true,
+            Font = DashboardSizing.Font(9),
             Margin = new Padding(0)
         };
         var pages = new[]
@@ -323,82 +460,38 @@ public sealed class Form1 : Form
             CreateTab("Ollama processes", runtimeStatus, runtimeGrid),
             CreateTab("GPU processes", processStatus, processGrid)
         };
-        var buttons = new List<Button>();
         foreach (var page in pages)
         {
             page.Dock = DockStyle.Fill;
-            page.Visible = false;
-            content.Controls.Add(page);
+            var tab = new TabPage(page.Text)
+            {
+                BackColor = SystemColors.Control,
+                ForeColor = SystemColors.ControlText,
+                Padding = Padding.Empty
+            };
+            tab.Controls.Add(page);
+            tabs.TabPages.Add(tab);
         }
-
-        for (var i = 0; i < pages.Length; i++)
-        {
-            var page = pages[i];
-            var button = new Button
-            {
-                Text = page.Text,
-                Width = page.Text switch
-                {
-                    "Agent process" => 120, "Requests" => 95, "Models" => 100,
-                    "NVIDIA GPUs" => 120, "Ollama processes" => 130, _ => 135
-                },
-                Height = 32,
-                Margin = new Padding(0),
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(176, 190, 207),
-                BackColor = Color.FromArgb(13, 19, 30),
-                TextAlign = ContentAlignment.MiddleCenter
-            };
-            button.FlatAppearance.BorderSize = 0;
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(25, 32, 48);
-            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(25, 32, 48);
-            button.Paint += (_, e) =>
-            {
-                using var selectedAccent = new SolidBrush(Color.FromArgb(86, 211, 191));
-                if (button.ForeColor == Color.White)
-                    e.Graphics.FillRectangle(selectedAccent, 6, 0, button.Width - 12, 2);
-            };
-            var index = i;
-            button.Click += (_, _) =>
-            {
-                foreach (var tabButton in buttons)
-                {
-                    tabButton.ForeColor = Color.FromArgb(176, 190, 207);
-                    tabButton.BackColor = Color.FromArgb(13, 19, 30);
-                    tabButton.Invalidate();
-                }
-                button.ForeColor = Color.White;
-                button.BackColor = Color.FromArgb(25, 32, 48);
-                button.Invalidate();
-                for (var j = 0; j < pages.Length; j++)
-                    pages[j].Visible = j == index;
-            };
-            buttons.Add(button);
-            strip.Controls.Add(button);
-        }
-
-        shell.Controls.Add(strip, 0, 0);
-        shell.Controls.Add(content, 0, 1);
-        pages[0].Visible = true;
-        buttons[0].ForeColor = Color.White;
-        buttons[0].BackColor = Color.FromArgb(25, 32, 48);
-        return shell;
+        return tabs;
     }
 
     private Panel CreateRequestsTab()
     {
-        var tab = new Panel { Text = "Requests", BackColor = Color.FromArgb(25, 32, 48), Padding = new Padding(8) };
+        var tab = new Panel { Text = "Requests", BackColor = SystemColors.Control, Padding = new Padding(8) };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
-        var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
         var toggle = new Button { Text = "Start proxy", AutoSize = true };
         var copyAddress = new Button { Text = "Copy address", AutoSize = true, Enabled = false };
         var exportRequests = new Button { Text = "Export requests to CSV", AutoSize = true };
+        StyleButton(toggle);
+        StyleButton(copyAddress);
+        StyleButton(exportRequests);
         copyAddress.Click += (_, _) =>
         {
             if (proxy.Address is null) return;
@@ -467,17 +560,21 @@ public sealed class Form1 : Form
 
     private Panel CreateAgentTab()
     {
-        var tab = new Panel { Text = "Agent process", BackColor = Color.FromArgb(25, 32, 48), Padding = new Padding(8) };
+        var tab = new Panel { Text = "Agent process", BackColor = SystemColors.Control, Padding = new Padding(8) };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var controls = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        var controls = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
         controls.Controls.Add(new Label
         {
-            Text = "Agent process:", ForeColor = Color.White, AutoSize = true,
+            Text = "Agent process:", ForeColor = SystemColors.ControlText, AutoSize = true,
             Margin = new Padding(0, 7, 8, 0)
         });
+        agentPid.BackColor = SystemColors.Window;
+        agentPid.ForeColor = SystemColors.WindowText;
+        agentPid.Font = DashboardSizing.Font(9);
         RefreshAgentProcesses();
         agentPid.DropDown += (_, _) => RefreshAgentProcesses();
         controls.Controls.Add(agentPid);
@@ -488,8 +585,10 @@ public sealed class Form1 : Form
             RefreshAgentProcesses();
             agentStatus.Text = "Running process list refreshed.";
         };
+        StyleButton(refreshProcesses);
         controls.Controls.Add(refreshProcesses);
         var track = new Button { Text = "Track", AutoSize = true };
+        StyleButton(track);
         track.Click += async (_, _) =>
         {
             TrackAgent();
@@ -497,6 +596,7 @@ public sealed class Form1 : Form
         };
         controls.Controls.Add(track);
         var stop = new Button { Text = "Stop tracking", AutoSize = true };
+        StyleButton(stop);
         stop.Click += async (_, _) =>
         {
             if (selectedAgent is null) return;
@@ -548,8 +648,9 @@ public sealed class Form1 : Form
 
     private static Panel CreateTab(string title, Label status, DataGridView grid)
     {
-        var tab = new Panel { Text = title, BackColor = Color.FromArgb(25, 32, 48), Padding = new Padding(8) };
+        var tab = new Panel { Text = title, BackColor = SystemColors.Control, Padding = new Padding(8) };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(status, 0, 0);
@@ -615,14 +716,14 @@ public sealed class Form1 : Form
                     unsavedEvents.Add("Local diagnostic logging resumed.");
                     lastLogError = null;
                 }
-                footer.ForeColor = Color.FromArgb(176, 190, 207);
+                footer.ForeColor = SystemColors.ControlText;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
                 if (lastLogError != ex.Message) AddEvent($"Local logging failed: {ex.Message}");
                 lastLogError = ex.Message;
                 logPath = $"LOGGING FAILED: {ex.Message}";
-                footer.ForeColor = Color.FromArgb(255, 108, 116);
+                footer.ForeColor = DashboardTheme.Error;
             }
             footer.Text = $"Updated {timestamp.ToLocalTime():HH:mm:ss}   |   {logPath}";
         }
@@ -741,7 +842,7 @@ public sealed class Form1 : Form
         if (power is null)
         {
             powerState.Text = "Power state: waiting for telemetry";
-            powerState.ForeColor = Color.FromArgb(176, 190, 207);
+            powerState.ForeColor = SystemColors.ControlText;
             return;
         }
         var watt = power.WattProfile switch
@@ -758,8 +859,8 @@ public sealed class Form1 : Form
         var ab = power.AfterburnerPowerLimitPercent is { } percent ? $" · AB cap {percent}%" : "";
         powerState.Text = $"{watt}  ·  {undervolt}{ab}";
         powerState.ForeColor = power.WattProfile is WattProfile.Low or WattProfile.Medium or WattProfile.Capped
-            ? Color.FromArgb(255, 194, 96)
-            : Color.FromArgb(86, 211, 191);
+            ? DashboardTheme.Warning
+            : SystemColors.ControlText;
     }
 
     private void UpdateCards(TelemetryResult<IReadOnlyList<GpuSample>> gpus,
@@ -1185,8 +1286,20 @@ public sealed class Form1 : Form
 
     private static Label CreateStatus() => new()
     {
-        AutoSize = true, ForeColor = Color.FromArgb(176, 190, 207), Margin = new Padding(0, 0, 0, 7)
+        AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right,
+        ForeColor = SystemColors.ControlText, Margin = new Padding(0, 0, 0, 7)
     };
+
+    private static void StyleButton(Button button)
+    {
+        button.FlatStyle = FlatStyle.System;
+        button.UseVisualStyleBackColor = true;
+        button.ForeColor = SystemColors.ControlText;
+        button.Font = DashboardSizing.Font(9);
+        button.Padding = new Padding(10, 4, 10, 4);
+        button.Margin = new Padding(0, 3, 8, 3);
+        button.Height = Math.Max(button.Height, 30);
+    }
 
     private static void CopyGridRow(DataGridView grid, bool csv)
     {
@@ -1205,17 +1318,23 @@ public sealed class Form1 : Form
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
             AllowUserToResizeRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-            BackgroundColor = Color.FromArgb(25, 32, 48), BorderStyle = BorderStyle.None,
+            BackgroundColor = SystemColors.Window, BorderStyle = BorderStyle.None,
             RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
-            EnableHeadersVisualStyles = false, GridColor = Color.FromArgb(48, 61, 77)
+            EnableHeadersVisualStyles = true, GridColor = SystemColors.ControlDark
         };
-        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(36, 47, 64);
-        grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.FromArgb(195, 209, 225);
-        grid.ColumnHeadersHeight = 32;
-        grid.DefaultCellStyle.BackColor = Color.FromArgb(25, 32, 48);
-        grid.DefaultCellStyle.ForeColor = Color.White;
-        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(55, 75, 96);
-        grid.RowTemplate.Height = 30;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+        grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCellsExceptHeaders;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = SystemColors.Control;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = SystemColors.ControlText;
+        grid.ColumnHeadersDefaultCellStyle.Font = DashboardSizing.Font(8.5f, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+        grid.ColumnHeadersHeight = 34;
+        grid.DefaultCellStyle.BackColor = SystemColors.Window;
+        grid.DefaultCellStyle.ForeColor = SystemColors.WindowText;
+        grid.DefaultCellStyle.Font = DashboardSizing.Font(8.5f);
+        grid.DefaultCellStyle.SelectionBackColor = SystemColors.Highlight;
+        grid.DefaultCellStyle.SelectionForeColor = SystemColors.HighlightText;
+        grid.RowTemplate.Height = Math.Max(30, grid.Font.Height + 8);
         var copyMenu = new ContextMenuStrip();
         var copyText = new ToolStripMenuItem("Copy row");
         var copyCsv = new ToolStripMenuItem("Copy row as CSV");
@@ -1271,6 +1390,7 @@ public sealed class Form1 : Form
             shutdown.Cancel();
             refreshTimer.Stop();
             refreshTimer.Dispose();
+            footerToolTip.Dispose();
             agentTelemetry.Dispose();
             proxy.Dispose();
             httpClient.Dispose();

@@ -66,13 +66,31 @@ warning transitions, request observations, and the diagnostic recorder.
 Providers return typed records and explicit errors; `null` metric fields become
 `N/A`, not zero. Slow providers can delay the effective refresh interval.
 
-UI controls are created in code. The bottom tabs are a custom dark button strip
-with `Panel` pages, not a WinForms `TabControl`; keep pages parented to the
-content panel and switch visibility. A `TabPage` cannot be parented to a normal
-panel, and the native tab control can render a bright system-themed background.
-Use the existing cards, grids, and dark palette when extending the UI. The
-regression harness constructs the form on an STA thread, switches the tabs, and
-draws the request view; a successful build alone does not test form startup.
+UI controls are created in code. The bottom tabs are a native WinForms
+`TabControl` created in `Form1.CreateTabs`; each `TabPage` wraps one of the
+existing dashboard `Panel`s, so the page control trees are unchanged. Keep the
+panels and their control trees when changing tabs.
+
+The dashboard uses Windows system colors (`SystemColors.Window`, `WindowText`,
+`Control`, `ControlText`, `Highlight`) rather than a hardcoded palette.
+`Application.SetColorMode(SystemColorMode.System)` in `Program.cs` makes the
+app follow the Windows light/dark setting, and `DashboardTheme` in
+`DashboardControls.cs` provides the warning/error accents (amber and red, with
+high-contrast fallbacks). Do not reintroduce hardcoded dark colors.
+
+Sizing is DPI-aware: `DashboardSizing` in `DashboardControls.cs` exposes
+`Pixels(pixels, deviceDpi)` for converting the design-pixel constants used
+throughout the layout, and `SystemFont` (`SystemFonts.MessageBoxFont`) is the
+app-wide default font set in `Program.cs`. The project sets
+`ApplicationHighDpiMode` to `PerMonitorV2`. `Form1.UpdateDashboardLayout`
+measures the footer, tabs, cards, and toolbars to compute the required
+dashboard size, sets `AutoScrollMinSize` for native scrolling, and clamps
+`MinimumSize` to the display working area so the window is always usable.
+
+The regression harness constructs the form on an STA thread, switches the
+tabs, and draws the request view; a successful build alone does not test form
+startup.
+
 The Agent tab uses a process picker with PID/manual-PID fallback. The Requests
 tab provides proxy-address copy, CSV export, and row-copy context menus. The
 footer has a **Clear logs** button (confirmation prompt, then deletes every
@@ -92,7 +110,7 @@ the GPU's device ID), and `PowerStateTelemetry.Build` classifies the profile:
 `CoreClkBoost` is negative (or zero against a positive default); a custom VF
 curve is Startup `VFCurve` differing from Defaults; the Afterburner cap is
 reported when Startup `PowerLimit` differs from Defaults. The label is amber
-for Low/Medium/Capped, teal otherwise.
+for Low/Medium/Capped, neutral otherwise.
 
 The GPU card and both activity views use the GPU with the lowest valid
 free-memory percentage, which can change between samples. The model-context

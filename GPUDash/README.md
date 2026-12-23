@@ -37,7 +37,23 @@ desktop shortcut if one has already been created. This is not an installer:
 the shortcut depends on the published files remaining in place. Republish after
 source changes to update the app launched by the shortcut.
 
+Clean/Build alone does not refresh the `publish` folder: it updates the Debug
+or Release build output instead. If the desktop shortcut still shows an older
+interface, run the publish command above, then close and reopen GPU Dash.
+
 ## Dashboard
+
+The dashboard uses the Windows UI font, native buttons and tabs, and the host's
+system colors. On Windows 11, it follows the Windows app light/dark setting at
+startup; restart GPU Dash after changing that setting. Windows high-contrast
+colors are respected. The app runs in Per-Monitor V2 DPI mode, so it renders
+sharply on high-DPI displays and mixed-DPI multi-monitor setups. Compact
+spacing is retained without shrinking text.
+Headers, metric cards, toolbars, and status messages measure their text and
+reflow without shrinking the Windows font. The window enforces a usable minimum
+size, bounded by the display's working area; if the content cannot fit on the
+display, native scrollbars keep it accessible. The footer stays on one line;
+hover over shortened status messages or metric values/details for the full text.
 
 The five top cards show free GPU memory, GPU load, available system RAM,
 Windows commit headroom, and the context length of the first model returned by
@@ -52,7 +68,7 @@ profile is classified from `nvidia-smi` power limits; the Afterburner state is
 read from the profile config under
 `%ProgramFiles(x86)%\MSI Afterburner\Profiles` for the NVIDIA GPU. A capped or
 undervolted GPU is expected to be slower; the strip is amber when the GPU is
-below its default power limit, teal otherwise.
+below its default power limit, neutral otherwise.
 
 The lower tabs show the selected **Agent process**, **Requests**, **Models**,
 **NVIDIA GPUs**, **Ollama processes**, and NVIDIA-reported **GPU processes**.
@@ -132,9 +148,9 @@ CPUs. Low activity alone does not establish that an agent or request stalled.
 ## Request monitoring
 
 The **Requests** tab shows a ten-minute request timeline and recent request
-details. Teal bars are proxy observations; gray bars are completed requests
-from Ollama's access log; the amber mark is the first streamed output observed
-by the proxy. It retains up to 200 recent entries, while preserving active
+details. Bars in the system highlight color are proxy observations; gray bars
+are completed requests from Ollama's access log; the amber mark is the first
+streamed output observed by the proxy. It retains up to 200 recent entries, while preserving active
 requests. The request table includes a **Prompt** column with the prompt
 token count and prompt-processing time when Ollama reports them.
 

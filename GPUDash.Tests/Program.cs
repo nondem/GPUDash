@@ -35,38 +35,144 @@ var uiThread = new Thread(() =>
 {
     try
     {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetColorMode(SystemColorMode.System);
         using var form = new Form1();
+        Check(form.Font.FontFamily.Equals(DashboardSizing.SystemFont.FontFamily),
+            $"The dashboard must use the host's readable Windows UI font: {form.Font}, system {DashboardSizing.SystemFont}, DPI {form.DeviceDpi}.");
         var root = (TableLayoutPanel)form.Controls[0];
-        var shell = (TableLayoutPanel)root.GetControlFromPosition(0, 3)!;
-        var strip = (FlowLayoutPanel)shell.GetControlFromPosition(0, 0)!;
-        var content = (Panel)shell.GetControlFromPosition(0, 1)!;
-        var buttons = strip.Controls.OfType<Button>().ToArray();
-        var pages = content.Controls.Cast<Control>().ToArray();
-        Check(buttons.Length == 6 && pages.Length == 6, "All tab buttons and pages must be created.");
-        using var host = new Panel();
-        host.Controls.Add(shell);
-        Check(pages[0].Visible && pages.Skip(1).All(p => !p.Visible),
-            "Only the first tab page must initially be visible.");
-        var click = typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        for (var i = 0; i < buttons.Length; i++)
-        {
-            var button = buttons[i];
-            click.Invoke(button, [EventArgs.Empty]);
-            Check(button.ForeColor == Color.White && buttons.Count(b => b.ForeColor == Color.White) == 1,
-                $"Selecting {button.Text} must update the selected tab.");
-            Check(pages.All(p => p.Parent == content && !p.IsDisposed),
-                "Switching tabs must retain every page in the content panel.");
-            Check(pages.Select((p, index) => p.Visible == (index == i)).All(matches => matches),
-                $"Selecting {button.Text} must show only its page.");
-        }
-        click.Invoke(buttons[1], [EventArgs.Empty]);
+        var tabs = (TabControl)root.GetControlFromPosition(0, 3)!;
+        var pages = tabs.TabPages.Cast<TabPage>().ToArray();
+        Check(pages.Select(page => page.Text).SequenceEqual(new[]
+            { "Agent process", "Requests", "Models", "NVIDIA GPUs", "Ollama processes", "GPU processes" }),
+            "The native tabs must retain every dashboard page in its original order.");
         var footerLayout = (TableLayoutPanel)root.GetControlFromPosition(0, 4)!;
+        var footerStatus = footerLayout.Controls.OfType<Label>().Single();
+        footerStatus.Text = "Updated 17:11:46   |   Local log: C:\\" + new string('x', 500) + ".jsonl";
+        var cards = root.GetControlFromPosition(0, 1)!.Controls.OfType<MetricCard>().ToArray();
+        foreach (var card in cards)
+            card.Set("22.18 GiB", "NVIDIA GeForce RTX 3090 - 1.82 GiB used / 24.00 GiB", 0.92, HeadroomLevel.Normal);
+        var initialSize = form.Size;
+        foreach (var size in new[] { initialSize, form.MinimumSize, new Size(1, 1), initialSize + new Size(200, 100) })
+        {
+            form.Size = size;
+            form.PerformLayout();
+            root.PerformLayout();
+            footerLayout.PerformLayout();
+            Check(form.Width >= form.MinimumSize.Width && form.Height >= form.MinimumSize.Height,
+                "The window must enforce its measured minimum size.");
+            Check(footerLayout.Bottom <= root.ClientSize.Height - root.Padding.Bottom,
+                "The entire footer must stay inside the dashboard.");
+            Check(footerStatus.AutoEllipsis && !footerStatus.AutoSize &&
+                footerStatus.Height < footerStatus.Font.Height * 2,
+                "Long footer messages must remain a single ellipsized line.");
+            foreach (var button in footerLayout.Controls.OfType<Button>())
+            {
+                Check(button.Width >= button.PreferredSize.Width && button.Height >= button.PreferredSize.Height &&
+                    button.Right <= footerLayout.ClientSize.Width && button.Bottom <= footerLayout.ClientSize.Height,
+                    $"The {button.Text} footer button must fit without clipping.");
+                Check(button.FlatStyle == FlatStyle.System && button.UseVisualStyleBackColor &&
+                    button.Font.FontFamily.Equals(DashboardSizing.SystemFont.FontFamily),
+                    "Footer actions must use native Windows button rendering and fonts.");
+            }
+            var header = (TableLayoutPanel)root.GetControlFromPosition(0, 0)!;
+            var title = header.GetControlFromPosition(0, 0)!;
+            var subtitle = header.GetControlFromPosition(0, 1)!;
+            Check(title.Bottom <= subtitle.Top && subtitle.Bottom <= header.Height,
+                "The title and subtitle must occupy separate, fully visible rows.");
+            Check(root.GetControlFromPosition(0, 2)!.Height >= (int)(144 * form.DeviceDpi / 96f) &&
+                tabs.Height >= (int)(192 * form.DeviceDpi / 96f),
+                "The minimum window size must preserve usable chart and tab heights.");
+            Check(tabs.GetTabRect(pages.Length - 1).Right <= tabs.ClientSize.Width,
+                "Every native tab must fit at the minimum window width.");
+            foreach (var card in cards)
+            {
+                card.PerformLayout();
+                var labels = card.Controls.Cast<Control>().ToArray();
+                Check(labels.All(label =>
+                    label.Left >= 0 && label.Right <= card.Width && label.Bottom <= card.Height &&
+                    label.Height >= label.Font.Height),
+                    $"Metric text must remain inside each compact card without vertical clipping: {card.Size}; " +
+                    string.Join("; ", card.Controls.Cast<Control>().Select(label =>
+                        $"{label.Text}: {label.Bounds}, font height {label.Font.Height}")));
+                Check(labels[0].Bottom <= labels[1].Top && labels[1].Bottom <= labels[2].Top &&
+                    labels[2].Bottom < card.Height - DashboardSizing.Pixels(14, card.DeviceDpi),
+                    "Metric headings, values, details, and progress bars must not overlap.");
+                Check(labels[2].Height >= TextRenderer.MeasureText(labels[2].Text, labels[2].Font,
+                    new Size(labels[2].Width, int.MaxValue), TextFormatFlags.WordBreak).Height,
+                    $"Normal telemetry details must be fully visible, including wrapped lines: " +
+                    $"{labels[2].Bounds}, {labels[2].Font.Size}pt at {card.DeviceDpi} DPI, preferred " +
+                    $"{TextRenderer.MeasureText(labels[2].Text, labels[2].Font, new Size(labels[2].Width, int.MaxValue), TextFormatFlags.WordBreak)}.");
+            }
+        }
+        using (var dashboardImage = new Bitmap(root.Width, root.Height))
+            root.DrawToBitmap(dashboardImage, new Rectangle(Point.Empty, dashboardImage.Size));
+        var previousMinimum = form.MinimumSize;
+        var logButton = footerLayout.Controls.OfType<Button>().First();
+        using var largerFont = new Font(logButton.Font.FontFamily, 24, FontStyle.Bold);
+        foreach (var button in footerLayout.Controls.OfType<Button>())
+            button.Font = largerFont;
+        root.PerformLayout();
+        Check(form.MinimumSize.Width > previousMinimum.Width && form.MinimumSize.Height > previousMinimum.Height,
+            $"The minimum size must grow when footer controls need more space: {previousMinimum} -> {form.MinimumSize}; " +
+            $"footer preferred {footerLayout.PreferredSize}, button preferred {logButton.PreferredSize}.");
+        Check(logButton.Height >= logButton.PreferredSize.Height && logButton.Bottom <= footerLayout.ClientSize.Height,
+            "The footer row must grow to fit larger controls.");
+        for (var i = 0; i < pages.Length; i++)
+        {
+            tabs.SelectedIndex = i;
+            Check(pages.All(page => page.Parent == tabs && !page.IsDisposed && page.Controls.Count == 1),
+                "Switching native tabs must retain each existing dashboard page.");
+        }
         var footerButtons = footerLayout.Controls.OfType<Button>().Select(b => b.Text).ToArray();
         Check(footerButtons.Contains("Open log folder") && footerButtons.Contains("View logs"),
             "The footer must offer both the log folder and the log viewer.");
-        shell.Size = new Size(950, 300);
+        tabs.Size = new Size(950, 300);
         using var rendered = new Bitmap(950, 300);
-        shell.DrawToBitmap(rendered, new Rectangle(0, 0, rendered.Width, rendered.Height));
+        tabs.DrawToBitmap(rendered, new Rectangle(0, 0, rendered.Width, rendered.Height));
+        foreach (var mode in new[] { SystemColorMode.Classic, SystemColorMode.Dark })
+        {
+            Application.SetColorMode(mode);
+            using var themedForm = new Form1();
+            var themedRoot = (TableLayoutPanel)themedForm.Controls[0];
+            Check(themedForm.BackColor == SystemColors.Control && themedForm.ForeColor == SystemColors.ControlText,
+                $"The {mode} dashboard must use Windows system colors.");
+            foreach (var card in themedRoot.GetControlFromPosition(0, 1)!.Controls.OfType<MetricCard>())
+                Check(card.BackColor == SystemColors.Window &&
+                    card.Controls.OfType<Label>().All(label => label.ForeColor == SystemColors.WindowText),
+                    $"Metric cards must remain readable with the {mode} Windows palette.");
+            themedForm.Size = themedForm.MinimumSize;
+            using var themedImage = new Bitmap(themedRoot.Width, themedRoot.Height);
+            themedRoot.DrawToBitmap(themedImage, new Rectangle(Point.Empty, themedImage.Size));
+        }
+        Application.SetColorMode(SystemColorMode.System);
+        using var oversizedForm = new Form1();
+        var oversizedRoot = (TableLayoutPanel)oversizedForm.Controls[0];
+        var oversizedFooter = (TableLayoutPanel)oversizedRoot.GetControlFromPosition(0, 4)!;
+        using var accessibilityFont = new Font(DashboardSizing.SystemFont.FontFamily, 144);
+        foreach (var button in oversizedFooter.Controls.OfType<Button>())
+            button.Font = accessibilityFont;
+        oversizedRoot.PerformLayout();
+        oversizedForm.Size = oversizedForm.MinimumSize;
+        // Native scrolling requires created controls, but the test should not show a telemetry window.
+        typeof(Control).GetMethod("CreateControl", BindingFlags.Instance | BindingFlags.NonPublic,
+            null, [typeof(bool)], null)!.Invoke(oversizedForm, [true]);
+        oversizedForm.PerformLayout();
+        var area = Screen.FromControl(oversizedForm).WorkingArea;
+        Check(oversizedForm.MinimumSize.Width <= area.Width && oversizedForm.MinimumSize.Height <= area.Height,
+            "The minimum window size must never exceed the display working area.");
+        Check(oversizedForm.AutoScroll && oversizedRoot.Width > oversizedForm.ClientSize.Width &&
+            oversizedForm.AutoScrollMinSize.Width >= oversizedRoot.Width,
+            $"Controls larger than the display must remain reachable through native scrolling: " +
+            $"area {area.Size}, root {oversizedRoot.Size}, client {oversizedForm.ClientSize}, scroll {oversizedForm.AutoScrollMinSize}.");
+        oversizedForm.AutoScrollPosition = new Point(oversizedForm.AutoScrollMinSize.Width, 0);
+        oversizedForm.PerformLayout();
+        oversizedRoot.PerformLayout();
+        Check(oversizedForm.AutoScrollPosition.X < 0,
+            $"The native horizontal scrollbar must allow reaching the rightmost actions: " +
+            $"position {oversizedForm.AutoScrollPosition}, display {oversizedForm.DisplayRectangle}, " +
+            $"scrollbar visible {oversizedForm.HorizontalScroll.Visible}, root {oversizedRoot.Bounds}.");
     }
     catch (Exception ex) { uiFailure = ex; }
 });
