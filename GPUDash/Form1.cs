@@ -28,6 +28,7 @@ public sealed class Form1 : Form
     private readonly MetricCard commitCard = new("Commit headroom");
     private readonly MetricCard contextCard = new("Loaded model context");
     private readonly MetricCard gpuLoadCard = new("GPU load");
+    private readonly MetricCard cpuLoadCard = new("CPU load");
     private readonly Label powerState = new()
     {
         Text = "Power state: waiting for telemetry",
@@ -347,18 +348,18 @@ public sealed class Form1 : Form
 
     private Control CreateCards()
     {
-        var cards = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 5, RowCount = 2 };
-        for (var i = 0; i < 5; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+        var cards = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 6, RowCount = 2 };
+        for (var i = 0; i < 6; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 6));
         cards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cards.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var cardItems = new[] { vramCard, gpuLoadCard, ramCard, commitCard, contextCard };
+        var cardItems = new[] { vramCard, gpuLoadCard, cpuLoadCard, ramCard, commitCard, contextCard };
         for (var i = 0; i < cardItems.Length; i++)
         {
             cardItems[i].Dock = DockStyle.Fill;
             cardItems[i].Margin = new Padding(i == 0 ? 0 : 4, 0, i == cardItems.Length - 1 ? 0 : 4, 0);
             cards.Controls.Add(cardItems[i]);
         }
-        cards.SetColumnSpan(powerState, 5);
+        cards.SetColumnSpan(powerState, 6);
         cards.Controls.Add(powerState, 0, 1);
         return cards;
     }
@@ -881,6 +882,14 @@ public sealed class Form1 : Form
                 $"{gpu.Name}  •  compute utilization",
             gpuLoad is >= 0 and <= 100 ? gpuLoad / 100 : null,
             gpuLoad.HasValue ? HeadroomLevel.Normal : HeadroomLevel.Unknown);
+
+        var cpuLoad = system.Value?.CpuPercent;
+        cpuLoadCard.Set(cpuLoad.HasValue ? $"{cpuLoad:0.0}%" : "N/A",
+            system.Value is null ? "System telemetry unavailable" :
+            system.Value.CpuError is { } cpuError ? $"CPU unavailable ({cpuError})" :
+            $"{Environment.ProcessorCount} logical processors  •  all cores",
+            cpuLoad is >= 0 and <= 100 ? cpuLoad / 100 : null,
+            cpuLoad.HasValue ? HeadroomLevel.Normal : HeadroomLevel.Unknown);
 
         var ramFree = system.Value?.PhysicalAvailable / GiB;
         var ramTotal = system.Value?.PhysicalTotal / GiB;

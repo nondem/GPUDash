@@ -37,6 +37,10 @@ desktop shortcut if one has already been created. This is not an installer:
 the shortcut depends on the published files remaining in place. Republish after
 source changes to update the app launched by the shortcut.
 
+To always launch the latest code, use the **GPU Dash (latest)** desktop
+shortcut (or run `run-latest.bat` from this folder). It republishes the
+current source and then starts the app, so no manual republish step is needed.
+
 Clean/Build alone does not refresh the `publish` folder: it updates the Debug
 or Release build output instead. If the desktop shortcut still shows an older
 interface, run the publish command above, then close and reopen GPU Dash.
@@ -55,7 +59,7 @@ size, bounded by the display's working area; if the content cannot fit on the
 display, native scrollbars keep it accessible. The footer stays on one line;
 hover over shortened status messages or metric values/details for the full text.
 
-The five top cards show free GPU memory, GPU load, available system RAM,
+The six top cards show free GPU memory, GPU load, CPU load, available system RAM,
 Windows commit headroom, and the context length of the first model returned by
 Ollama. If multiple models are loaded, the context card also shows the number
 of additional models; see **Models** for the full list.

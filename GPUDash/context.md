@@ -21,6 +21,8 @@ CPU offload from model-size arithmetic, or agent progress from CPU use.
 
 - [GPUDash.csproj](./GPUDash.csproj): .NET 10 Windows Forms executable with
   nullable reference types and an ASP.NET Core framework reference for Kestrel.
+- [run-latest.bat](./run-latest.bat): republishes the Release build and
+  launches it; target of the **GPU Dash (latest)** desktop shortcut.
 - [Program.cs](./Program.cs): STA WinForms entry point.
 - [Form1.cs](./Form1.cs): application composition, refresh orchestration,
   dashboard state, agent selection, proxy controls, event transitions, and
@@ -100,7 +102,7 @@ directory in File Explorer, and a **View logs** button that opens the latest
 `telemetry-*.jsonl` in Notepad (or reports that no log exists yet). Closing
 with the proxy active requires confirmation.
 
-Under the metric cards, a full-width `powerState` label (column span 5) shows
+Under the metric cards, a full-width `powerState` label (column span 6) shows
 the classified watt profile and Afterburner state. `BuildPowerState` picks the
 first GPU with a valid power limit, locates the NVIDIA profile config under
 `%ProgramFiles(x86)%\MSI Afterburner\Profiles` (matching `VEN_10DE`, preferring
@@ -252,5 +254,7 @@ ports, and a short-lived child process.
 For the desktop shortcut, publish with
 `dotnet publish .\GPUDash.csproj --configuration Release`. Its target is
 `bin\Release\net10.0-windows\publish\GPUDash.exe`; a normal debug build does
-not update that published executable. The framework-dependent app requires the
+not update that published executable. `run-latest.bat` (the **GPU Dash
+(latest)** desktop shortcut) republishes and launches in one step, so it always
+runs the current code. The framework-dependent app requires the
 .NET 10 Windows Desktop and ASP.NET Core runtimes, even when the proxy is off.
